@@ -1,0 +1,213 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ChildProfile, ThemeId } from '../types/models';
+import {
+  PASSWORD_LENGTH,
+  PASSWORD_PICTURES,
+  authenticatePictureSequence,
+  getShuffledPictures,
+} from '../engine/pictureAuth';
+import { PictureArt, UiIcon } from './Icons';
+import { soundEngine } from '../engine/audio';
+
+interface PictureLockScreenProps {
+  profiles: ChildProfile[];
+  familySalt: string;
+  theme: ThemeId;
+  shuffleGrid: boolean;
+  onLoginChild: (profile: ChildProfile) => void;
+  onLoginParent: (profile: ChildProfile) => void;
+  onOpenOnboarding: () => void;
+  onRequestParentRecovery: () => void;
+}
+
+export function PictureLockScreen({
+  profiles,
+  familySalt,
+  theme,
+  shuffleGrid,
+  onLoginChild,
+  onLoginParent,
+  onOpenOnboarding,
+  onRequestParentRecovery,
+}: PictureLockScreenProps) {
+  const [entered, setEntered] = useState<string[]>([]);
+  const [status, setStatus] = useState<{ tone: 'neutral' | 'warn' | 'good'; text: string }>({
+    tone: 'neutral',
+    text: profiles.length === 0 ? 'Add a player to pick 4 pictures' : 'Tap your 4 pictures in order',
+  });
+  const [gridSeed, setGridSeed] = useState(1);
+
+  const pictures = useMemo(
+    () => (shuffleGrid ? getShuffledPictures(gridSeed) : PASSWORD_PICTURES),
+    [shuffleGrid, gridSeed]
+  );
+
+  useEffect(() => {
+    if (profiles.length === 0) {
+      setStatus({ tone: 'neutral', text: 'Add a player to pick 4 pictures' });
+    } else {
+      setStatus({ tone: 'neutral', text: 'Tap your 4 pictures in order' });
+    }
+  }, [profiles.length]);
+
+  const handleTapPicture = (picId: string, label: string) => {
+    if (profiles.length === 0 || entered.length >= PASSWORD_LENGTH) return;
+    soundEngine.playStep(entered.length);
+    soundEngine.speak(label);
+
+    const next = [...entered, picId];
+    setEntered(next);
+
+    if (next.length === PASSWORD_LENGTH) {
+      const match = authenticatePictureSequence(next, profiles, familySalt);
+      if (match.kind === 'child') {
+        soundEngine.playSuccess();
+        setStatus({ tone: 'good', text: `Hi, ${match.profile.name}` });
+        window.setTimeout(() => {
+          setEntered([]);
+          onLoginChild(match.profile);
+        }, 280);
+      } else if (match.kind === 'parent') {
+        soundEngine.playSuccess();
+        setStatus({ tone: 'good', text: `Opening Parent Mode for ${match.profile.name}` });
+        window.setTimeout(() => {
+          setEntered([]);
+          onLoginParent(match.profile);
+        }, 280);
+      } else {
+        soundEngine.playNeutralTryAgain();
+        setStatus({ tone: 'warn', text: 'Try again' });
+        window.setTimeout(() => {
+          setEntered([]);
+          if (shuffleGrid) setGridSeed((s) => s + 1);
+        }, 720);
+      }
+    }
+  };
+
+  return (
+    <div className="lock-layout">
+      <div className="lock-header">
+        <h1>{profiles.length === 0 ? 'learnfun' : 'Tap your pictures'}</h1>
+        <p style={{ color: 'var(--ink-secondary)', maxWidth: 460 }}>
+          {profiles.length === 0
+            ? 'Make a player profile and pick 4 pictures. Tap them backwards for Parent Mode.'
+            : 'Forwards to play. Backwards for grown-ups.'}
+        </p>
+      </div>
+
+      {profiles.length === 0 ? (
+        <div
+          className="card-raised"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 'var(--space-4)',
+            padding: 'var(--space-8)',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 'var(--space-3)' }} aria-hidden="true">
+            <PictureArt id="fox" theme={theme} size={56} />
+            <PictureArt id="leaf" theme={theme} size={56} />
+            <PictureArt id="boat" theme={theme} size={56} />
+            <PictureArt id="star" theme={theme} size={56} />
+          </div>
+          <p style={{ color: 'var(--ink-secondary)', maxWidth: 400 }}>
+            Calm puzzles and open play for ages 4 to 10.
+          </p>
+          <button type="button" className="btn-primary" onClick={onOpenOnboarding}>
+            <UiIcon name="plus" />
+            <span>Add first player</span>
+          </button>
+        </div>
+      ) : (
+        <div className="tray" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div className="lock-slots" aria-label="Entered picture sequence">
+            {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
+              const id = entered[idx];
+              return (
+                <div
+                  key={idx}
+                  className={`lock-slot ${id ? 'filled' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
+                >
+                  {id ? (
+                    <PictureArt id={id} theme={theme} size={44} />
+                  ) : (
+                    <span
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: '50%',
+                        background: 'var(--border-strong)',
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
+            role="status"
+            aria-live="polite"
+          >
+            {status.text}
+          </div>
+
+          <div className="picture-grid" role="group" aria-label="Picture password board">
+            {pictures.map((pic) => (
+              <button
+                key={pic.id}
+                type="button"
+                className="picture-tile"
+                onClick={() => handleTapPicture(pic.id, pic.label)}
+                aria-label={pic.label}
+              >
+                <PictureArt id={pic.id} theme={theme} size={46} />
+                <span className="picture-tile-label">{pic.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="lock-footer"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 'var(--space-2)',
+              paddingTop: 'var(--space-1)',
+            }}
+          >
+            <button
+              type="button"
+              className="btn-quiet"
+              disabled={entered.length === 0}
+              onClick={() => {
+                soundEngine.playTap();
+                setEntered([]);
+                setStatus({ tone: 'neutral', text: 'Tap your 4 pictures in order' });
+              }}
+            >
+              Clear
+            </button>
+            <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
+              <button type="button" className="btn-quiet" onClick={onOpenOnboarding}>
+                <UiIcon name="plus" />
+                <span>Add player</span>
+              </button>
+              <button type="button" className="btn-quiet" onClick={onRequestParentRecovery}>
+                <UiIcon name="lock" />
+                <span>Grown-ups</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

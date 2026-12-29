@@ -1,0 +1,232 @@
+/* ==========================================================================
+   learnfun Design Tokens — Three Themes
+   1. Montessori (Default): Warm birch, linen, milkweed botanical green
+   2. Bauhaus: Gallery paper, carbon linework, Kandinsky primary geometry
+   3. 70s Kawaii Japanese/Korean Math Book: Showa cream grid & risograph spot ink
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+  --target-size: 44px;
+  --kid-target: 60px;
+
+  /* 4px Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Motion — one disciplined easing curve */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 360ms;
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', 'Avenir Next', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Default: Montessori */
+  --bg: #f5f0e6;
+  --bg-pattern: radial-gradient(circle at 20% 20%, rgba(186, 160, 126, 0.08) 0, transparent 55%);
+  --surface: #fbf8f2;
+  --surface-raised: #ffffff;
+  --surface-tray: #eadcc8;
+  --surface-tray-edge: #d3be9f;
+  --surface-subtle: #efe7d8;
+
+  --ink: #2a231c;
+  --ink-secondary: #5c5145;
+  --ink-muted: #7b6f62;
+
+  --border: rgba(65, 49, 32, 0.14);
+  --border-strong: rgba(65, 49, 32, 0.28);
+
+  /* cwmoriarty ecosystem milkweed green accent */
+  --accent: #2d6a4f;
+  --accent-hover: #23533d;
+  --accent-tint: rgba(45, 106, 79, 0.11);
+  --on-accent: #ffffff;
+
+  /* Semantic & Material Palette (High contrast, colorblind-paired with shapes) */
+  --piece-red: #c2513d;
+  --piece-blue: #34608c;
+  --piece-yellow: #c78f24;
+  --piece-green: #2d6a4f;
+  --piece-purple: #784f7d;
+  --piece-orange: #cc6d33;
+
+  --good: #2d6a4f;
+  --good-tint: rgba(45, 106, 79, 0.12);
+  --warn: #b36b19;
+  --warn-tint: rgba(179, 107, 25, 0.13);
+  --alert: #b03f32;
+  --alert-tint: rgba(176, 63, 50, 0.11);
+
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-panel: 20px;
+  --radius-tile: 14px;
+
+  --shadow-sm: 0 1px 2px rgba(42, 35, 28, 0.07);
+  --shadow-md: 0 6px 18px rgba(42, 35, 28, 0.09);
+  --shadow-tray: inset 0 2px 6px rgba(68, 48, 25, 0.14), 0 1px 0 rgba(255, 255, 255, 0.6);
+  --border-width: 1px;
+}
+
+/* ==========================================================================
+   Theme 2: Bauhaus Modernist Studio
+   ========================================================================== */
+[data-theme='bauhaus'] {
+  --font-sans: 'Futura', 'Century Gothic', 'Avenir Next', 'Helvetica Neue', sans-serif;
+  --font-display: 'Futura', 'Avenir Next', 'Helvetica Neue', sans-serif;
+
+  --bg: #f4f2ec;
+  --bg-pattern: linear-gradient(90deg, rgba(22, 22, 22, 0.03) 1px, transparent 1px),
+    linear-gradient(rgba(22, 22, 22, 0.03) 1px, transparent 1px);
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-tray: #ebe7dc;
+  --surface-tray-edge: #1a1a1a;
+  --surface-subtle: #e7e3d8;
+
+  --ink: #161616;
+  --ink-secondary: #434343;
+  --ink-muted: #666666;
+
+  --border: rgba(22, 22, 22, 0.18);
+  --border-strong: #161616;
+
+  --accent: #1d4e9e;
+  --accent-hover: #153b7a;
+  --accent-tint: rgba(29, 78, 158, 0.1);
+  --on-accent: #ffffff;
+
+  --piece-red: #cb3228;
+  --piece-blue: #1d4e9e;
+  --piece-yellow: #d9a01b;
+  --piece-green: #22664a;
+  --piece-purple: #5b3b75;
+  --piece-orange: #d9621f;
+
+  --good: #22664a;
+  --good-tint: rgba(34, 102, 74, 0.11);
+  --warn: #b8790f;
+  --warn-tint: rgba(184, 121, 15, 0.12);
+  --alert: #cb3228;
+  --alert-tint: rgba(203, 50, 40, 0.11);
+
+  --radius-control: 4px;
+  --radius-card: 6px;
+  --radius-panel: 8px;
+  --radius-tile: 4px;
+
+  --shadow-sm: 2px 2px 0 rgba(22, 22, 22, 0.12);
+  --shadow-md: 4px 4px 0 rgba(22, 22, 22, 0.14);
+  --shadow-tray: inset 0 0 0 2px #161616;
+  --border-width: 1.5px;
+}
+
+/* ==========================================================================
+   Theme 3: 1970s Kawaii Japanese / Korean Math Workbook (Showa Risograph)
+   ========================================================================== */
+[data-theme='kawaii70s'] {
+  --font-sans: 'Hiragino Maru Gothic ProN', 'Quicksand', 'Nunito', 'Avenir Next Rounded', -apple-system, sans-serif;
+  --font-display: 'Hiragino Maru Gothic ProN', 'Quicksand', 'Avenir Next Rounded', sans-serif;
+
+  --bg: #fbf3df;
+  /* Authentic 28px math workbook graph paper */
+  --bg-pattern: linear-gradient(90deg, rgba(45, 118, 106, 0.08) 1px, transparent 1px),
+    linear-gradient(rgba(45, 118, 106, 0.08) 1px, transparent 1px);
+  --surface: #fffdf5;
+  --surface-raised: #ffffff;
+  --surface-tray: #f3e6c8;
+  --surface-tray-edge: #d8c08c;
+  --surface-subtle: #f5ebd2;
+
+  --ink: #232a3b;
+  --ink-secondary: #495268;
+  --ink-muted: #6e768a;
+
+  --border: rgba(35, 42, 59, 0.18);
+  --border-strong: rgba(35, 42, 59, 0.36);
+
+  /* Vintage Showa workbook tomato-vermilion primary & teal spot ink */
+  --accent: #c93f32;
+  --accent-hover: #a83328;
+  --accent-tint: rgba(201, 63, 50, 0.12);
+  --on-accent: #ffffff;
+
+  --piece-red: #d94b3b;
+  --piece-blue: #2d739e;
+  --piece-yellow: #dc9a22;
+  --piece-green: #227265;
+  --piece-purple: #84548a;
+  --piece-orange: #df6c31;
+
+  --good: #227265;
+  --good-tint: rgba(34, 114, 101, 0.12);
+  --warn: #c47e18;
+  --warn-tint: rgba(196, 126, 24, 0.14);
+  --alert: #d94b3b;
+  --alert-tint: rgba(217, 75, 59, 0.12);
+
+  --radius-control: 14px;
+  --radius-card: 18px;
+  --radius-panel: 22px;
+  --radius-tile: 16px;
+
+  /* Subtle vintage risograph offset ink registration shadow */
+  --shadow-sm: 2px 2px 0 rgba(217, 75, 59, 0.16);
+  --shadow-md: 4px 4px 0 rgba(34, 114, 101, 0.16);
+  --shadow-tray: inset 0 0 0 2px rgba(35, 42, 59, 0.14), 3px 3px 0 rgba(220, 154, 34, 0.22);
+  --border-width: 1.5px;
+}
+
+/* Digital Sunset gentle warm dim overlay near session wind-down */
+[data-sunset='warming'] {
+  --bg: #efe3cf;
+  --surface: #f7eedf;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 48px;
+    --kid-target: 64px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+  }
+}
+
+[data-reduced-motion='true'] {
+  --dur-fast: 1ms;
+  --dur-base: 1ms;
+  --dur-slow: 1ms;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas;
+    --surface: Canvas;
+    --surface-raised: Canvas;
+    --surface-tray: Canvas;
+    --ink: CanvasText;
+    --ink-secondary: CanvasText;
+    --ink-muted: GrayText;
+    --border: CanvasText;
+    --border-strong: CanvasText;
+    --accent: Highlight;
+    --on-accent: HighlightText;
+  }
+}

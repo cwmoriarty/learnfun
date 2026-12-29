@@ -1,0 +1,11 @@
+node_modules
+dist
+.build-artifacts
+.cloudflare
+.wrangler
+tsconfig.tsbuildinfo
+*.log
+.DS_Store
+apps/ios/learnfun.xcodeproj
+apps/ios/Resources/WebDist
+apps/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png

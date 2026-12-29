@@ -1,0 +1,387 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Spindle (Parent-Anchored Family Spaces)
+// ===============================================================
+//
+// Spindle is a COPPA-compliant children's cognitive game app.
+// Every family space is strictly anchored to a single parent's
+// Firebase Auth UID (familyId == request.auth.uid). No cross-family
+// or unauthenticated access is permitted on any path.
+//
+// Aligned with both the Firestore parent-anchored sync schema and
+// client TypeScript types in src/types/models.ts.
+//
+// Collection: families
+// Document ID: {familyId} (MUST equal request.auth.uid)
+// Fields:
+//   - ownerUid: string (required, immutable, == familyId == request.auth.uid, 1..128 chars)
+//   - plan: string (required, 'free' | 'family_monthly'; client create locked to 'free'
+//           unless matching verified custom claim request.auth.token.plan == 'family_monthly';
+//           client update cannot self-upgrade — billing changes use Admin SDK / verified claims)
+//   - createdAt: timestamp | int (required, immutable; valid timestamp or epoch ms >= 2020-01-01, <= now + 15m)
+//   - updatedAt: timestamp | int (required; valid timestamp or epoch ms >= createdAt, <= now + 15m)
+//   - themeMode: string (required, 'montessori' | 'bauhaus' | 'kawaii70s')
+//   - label: string (optional, 1..60 chars, non-empty when trimmed)
+//
+// Collection: families/{familyId}/profiles
+// Document ID: {profileId} (1..64 chars, [a-zA-Z0-9_-])
+// Note: Max ~30 profiles per family/classroom must be enforced client-side / via backend
+//       because Firestore Security Rules cannot run collection count() queries.
+// Fields:
+//   - id: string (required, immutable, MUST equal profileId, 1..64 chars, [a-zA-Z0-9_-])
+//   - name: string (required, 1..40 chars, non-empty when trimmed)
+//   - avatarId: string (required, 1..64 chars, [a-zA-Z0-9_-])
+//   - age: int (required, 4..10)
+//   - passwordHash: string (required, 64-char SHA-256 hex of forward picture sequence)
+//   - reversePasswordHash: string (required, 64-char SHA-256 hex of reverse sequence;
+//                          MUST NOT equal passwordHash case-insensitively to block palindromes)
+//   - theme: string (required at top-level or in settings.theme; 'montessori' | 'bauhaus' | 'kawaii70s')
+//   - settings: map (required; strict ChildSettings allowlist <= 10 typed/bounded keys)
+//   - domainSkills: map (required; strict 7 CognitiveDomain keys, each validated as DomainSkillState)
+//   - wonderItems: list (optional if wonderShelfIds present; <= 100 items)
+//   - wonderShelfIds: list (optional if wonderItems present; <= 100 string IDs)
+//   - marbleCount: int (required, 0..1000000)
+//   - marblesTowardCapsule: int (optional, 0..20)
+//   - nextCapsuleThreshold: int (optional, 4..10)
+//   - totalDeliberateSolves: int (optional, 0..1000000)
+//   - pictureSequence: list (optional, 4..5 valid picture IDs, non-palindromic)
+//   - createdAt: int (required, immutable; epoch ms >= 2020-01-01, <= now + 15m)
+//   - updatedAt: int (required; epoch ms >= createdAt, <= now + 15m)
+//
+// Collection: families/{familyId}/profiles/{profileId}/trials
+// Document ID: {trialId} (1..64 chars, [a-zA-Z0-9_-])
+// Lifecycle: Append-only telemetry (create + read + parent COPPA delete; updates denied).
+// Fields:
+//   - id: string (optional, if present MUST equal trialId, 1..64 chars)
+//   - profileId: string (optional, if present MUST equal profileId, 1..64 chars)
+//   - gameId: string (required, valid GameId enum)
+//   - domain: string (required, valid CognitiveDomain enum)
+//   - difficulty: number (required, 1..10)
+//   - waveSlot: string (optional, 'warmup' | 'stretch' | 'anchor' | 'peak' | 'close' | 'free_pick')
+//   - correct: bool (required)
+//   - rtMs: number (required, 0..3600000)
+//   - firstMoveMs: number | null (optional, if non-null: 0..3600000)
+//   - attempts: int (required, 0..1000)
+//   - hintsUsed: int (optional, 0..100)
+//   - guessClass: string (required, 'deliberate' | 'uncertain' | 'rapid_guess' | 'lucky_fast')
+//   - errorType: string | null (optional, if non-null: '' or valid ErrorType enum)
+//   - sessionId: string (required, 1..64 chars, [a-zA-Z0-9_-])
+//   - sessionMinute: number (optional, 0..1440)
+//   - meta: map (optional, <= 12 keys)
+//   - timestamp: timestamp | int (required; valid timestamp or epoch ms >= 2020-01-01, <= now + 15m)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isFamilyOwner(familyId) {
+      return isOwner(familyId) && familyId.size() <= 128;
+    }
+
+    // Verify ownerUid matches the authenticated parent on create
+    function uidUnchanged() {
+      return 'ownerUid' in request.resource.data &&
+             request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Verify ownerUid is not modified on update
+    function uidNotModified() {
+      return 'ownerUid' in request.resource.data &&
+             'ownerUid' in resource.data &&
+             request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidId64(val) {
+      return val is string && val.matches('^[a-zA-Z0-9_-]{1,64}$');
+    }
+
+    function isValidTheme(theme) {
+      return theme is string && theme.matches('^(montessori|bauhaus|kawaii70s)$');
+    }
+
+    function isValidPlan(plan) {
+      return plan is string && (plan == 'free' || plan == 'family_monthly');
+    }
+
+    function isValidSha256Hex(val) {
+      return val is string && val.matches('^[a-fA-F0-9]{64}$');
+    }
+
+    // Paid plan upgrades require either server-side Admin SDK writes (which bypass rules)
+    // or a verified Firebase Auth custom claim set by the billing backend.
+    function hasVerifiedPaidPlanClaim() {
+      return 'plan' in request.auth.token &&
+             request.auth.token.plan == 'family_monthly';
+    }
+
+    function isValidPlanOnCreate(plan) {
+      return plan == 'free' || (plan == 'family_monthly' && hasVerifiedPaidPlanClaim());
+    }
+
+    function isValidPlanOnUpdate(newPlan, oldPlan) {
+      return newPlan == oldPlan || (newPlan == 'family_monthly' && hasVerifiedPaidPlanClaim());
+    }
+
+    // Epoch milliseconds between 2020-01-01T00:00:00Z and request.time + 15m (clock skew allowance).
+    // Supports offline-first local play synced later while blocking ancient/far-future spoofing.
+    function isValidEpochMs(val) {
+      return val is int &&
+             val >= 1577836800000 &&
+             val <= request.time.toMillis() + 900000;
+    }
+
+    function isValidFirestoreTimestamp(val) {
+      return val is timestamp &&
+             val >= timestamp.date(2020, 1, 1) &&
+             val <= request.time + duration.value(15, 'm');
+    }
+
+    function isValidTimestampOrEpochMs(val) {
+      return isValidFirestoreTimestamp(val) || isValidEpochMs(val);
+    }
+
+    function isUpdatedAtGteCreatedAt(c, u) {
+      return (c is int && u is int && u >= c) ||
+             (c is timestamp && u is timestamp && u >= c) ||
+             (c is int && u is timestamp && u.toMillis() >= c) ||
+             (c is timestamp && u is int && u >= c.toMillis());
+    }
+
+    function isValidPictureSequence(seq) {
+      return seq is list &&
+             seq.size() >= 4 && seq.size() <= 5 &&
+             seq.hasOnly([
+               'acorn', 'leaf', 'tulip', 'mushroom',
+               'fox', 'owl', 'turtle', 'whale',
+               'boat', 'kite', 'train', 'lantern',
+               'sun', 'moon', 'cloud', 'star'
+             ]) &&
+             // Reject palindromic picture sequences (exact for both length 4 and 5)
+             (seq[0] != seq[seq.size() - 1] || seq[1] != seq[seq.size() - 2]);
+    }
+
+    function isValidChildSettings(s) {
+      return s is map &&
+             s.keys().hasOnly([
+               'theme', 'allowChildThemeSwitch', 'soundEnabled', 'voiceNarration',
+               'tapToPlaceMode', 'shufflePasswordGrid', 'reducedMotion',
+               'sunsetMinutes', 'domainFocus', 'parentPinHash'
+             ]) &&
+             (!('theme' in s) || isValidTheme(s.theme)) &&
+             s.get('allowChildThemeSwitch', true) is bool &&
+             s.get('soundEnabled', true) is bool &&
+             s.get('voiceNarration', false) is bool &&
+             s.get('tapToPlaceMode', true) is bool &&
+             s.get('shufflePasswordGrid', false) is bool &&
+             s.get('reducedMotion', false) is bool &&
+             (!('sunsetMinutes' in s) || (s.sunsetMinutes is int && s.sunsetMinutes >= 0 && s.sunsetMinutes <= 120)) &&
+             (!('domainFocus' in s) || (s.domainFocus is string && s.domainFocus.matches('^(balanced|stretch_strengths|support_working_memory|support_flexibility|support_attention)$'))) &&
+             (!('parentPinHash' in s) || s.parentPinHash == null || isValidSha256Hex(s.parentPinHash));
+    }
+
+    // Compact strict 5-key validator (size == 5 + bounded rating & recentOutcomes)
+    // keeps maximal 7-domain profile create + update well below Firestore's 1000-expression cap.
+    function isValidSkill(st) {
+      return st is map &&
+             st.size() == 5 &&
+             st.rating is number && st.rating >= 0 && st.rating <= 100 &&
+             st.recentOutcomes.size() <= 12;
+    }
+
+    function isValidDomainSkills(skills) {
+      return skills is map &&
+             skills.keys().hasOnly([
+               'fluid_reasoning', 'executive_planning', 'cognitive_flexibility',
+               'working_memory', 'inhibitory_control', 'visuospatial', 'processing_speed'
+             ]) &&
+             (!('fluid_reasoning' in skills) || isValidSkill(skills.fluid_reasoning)) &&
+             (!('executive_planning' in skills) || isValidSkill(skills.executive_planning)) &&
+             (!('cognitive_flexibility' in skills) || isValidSkill(skills.cognitive_flexibility)) &&
+             (!('working_memory' in skills) || isValidSkill(skills.working_memory)) &&
+             (!('inhibitory_control' in skills) || isValidSkill(skills.inhibitory_control)) &&
+             (!('visuospatial' in skills) || isValidSkill(skills.visuospatial)) &&
+             (!('processing_speed' in skills) || isValidSkill(skills.processing_speed));
+    }
+
+    function isValidWonderItems(items) {
+      return items is list &&
+             items.size() <= 100 &&
+             (items.size() == 0 || isValidId64(items[0]) || (items[0] is map && items[0].size() <= 10));
+    }
+
+    function isValidWonderShelfIds(ids) {
+      return ids is list &&
+             ids.size() <= 100 &&
+             (ids.size() == 0 || isValidId64(ids[0]));
+    }
+
+    // Parent existence helpers using existsAfter() so atomic setup batches succeed
+    // while orphaned subcollection writes are blocked.
+    function familyExistsAfter(familyId) {
+      return existsAfter(/databases/$(database)/documents/families/$(familyId));
+    }
+
+    function profileExistsAfter(familyId, profileId) {
+      return existsAfter(/databases/$(database)/documents/families/$(familyId)/profiles/$(profileId));
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidFamily(data, familyId) {
+      return data.keys().hasOnly(['ownerUid', 'plan', 'createdAt', 'updatedAt', 'themeMode', 'label']) &&
+             data.ownerUid is string &&
+             data.ownerUid == familyId &&
+             data.ownerUid == request.auth.uid &&
+             isValidPlan(data.plan) &&
+             isValidTimestampOrEpochMs(data.createdAt) &&
+             isValidTimestampOrEpochMs(data.updatedAt) &&
+             isUpdatedAtGteCreatedAt(data.createdAt, data.updatedAt) &&
+             isValidTheme(data.themeMode) &&
+             (!('label' in data) ||
+              (data.label is string && data.label.size() <= 60 && data.label.trim().size() >= 1));
+    }
+
+    function isValidProfile(data, profileId) {
+      return data.keys().hasOnly([
+               'id', 'name', 'avatarId', 'age',
+               'passwordHash', 'reversePasswordHash',
+               'theme', 'settings', 'domainSkills',
+               'wonderItems', 'wonderShelfIds',
+               'marbleCount', 'marblesTowardCapsule', 'nextCapsuleThreshold', 'totalDeliberateSolves',
+               'pictureSequence',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidId64(profileId) && data.id == profileId &&
+             data.name is string && data.name.size() <= 40 && data.name.trim().size() >= 1 &&
+             isValidId64(data.avatarId) &&
+             data.age is int && data.age >= 4 && data.age <= 10 &&
+             isValidSha256Hex(data.passwordHash) &&
+             isValidSha256Hex(data.reversePasswordHash) &&
+             data.passwordHash.lower() != data.reversePasswordHash.lower() &&
+             isValidChildSettings(data.settings) &&
+             ('theme' in data ? isValidTheme(data.theme) : 'theme' in data.settings) &&
+             isValidDomainSkills(data.domainSkills) &&
+             (('wonderItems' in data) || ('wonderShelfIds' in data)) &&
+             (!('wonderItems' in data) || isValidWonderItems(data.wonderItems)) &&
+             (!('wonderShelfIds' in data) || isValidWonderShelfIds(data.wonderShelfIds)) &&
+             data.marbleCount is int && data.marbleCount >= 0 && data.marbleCount <= 1000000 &&
+             (!('marblesTowardCapsule' in data) || (data.marblesTowardCapsule is int && data.marblesTowardCapsule >= 0 && data.marblesTowardCapsule <= 20)) &&
+             (!('nextCapsuleThreshold' in data) || (data.nextCapsuleThreshold is int && data.nextCapsuleThreshold >= 4 && data.nextCapsuleThreshold <= 10)) &&
+             (!('totalDeliberateSolves' in data) || (data.totalDeliberateSolves is int && data.totalDeliberateSolves >= 0 && data.totalDeliberateSolves <= 1000000)) &&
+             (!('pictureSequence' in data) || isValidPictureSequence(data.pictureSequence)) &&
+             data.createdAt is int && data.updatedAt is int &&
+             data.createdAt >= 1577836800000 &&
+             data.updatedAt >= data.createdAt &&
+             data.updatedAt <= request.time.toMillis() + 900000;
+    }
+
+    function isValidTrial(data, profileId, trialId) {
+      return data.keys().hasOnly([
+               'id', 'profileId', 'gameId', 'domain', 'difficulty', 'waveSlot',
+               'correct', 'rtMs', 'firstMoveMs', 'attempts', 'hintsUsed',
+               'guessClass', 'errorType', 'sessionId', 'sessionMinute', 'meta', 'timestamp'
+             ]) &&
+             (!('id' in data) || (isValidId64(data.id) && data.id == trialId)) &&
+             (!('profileId' in data) || (isValidId64(data.profileId) && data.profileId == profileId)) &&
+             data.gameId is string &&
+             data.gameId.matches('^(matrices|balance|tower|cardsort|corsi|flanker|inhibition|blocks|sliding|mastermind|sudoku|trails)$') &&
+             data.domain is string &&
+             data.domain.matches('^(fluid_reasoning|executive_planning|cognitive_flexibility|working_memory|inhibitory_control|visuospatial|processing_speed)$') &&
+             data.difficulty is number && data.difficulty >= 1 && data.difficulty <= 10 &&
+             (!('waveSlot' in data) || data.waveSlot == null ||
+              (data.waveSlot is string && data.waveSlot.matches('^(warmup|stretch|anchor|peak|close|free_pick)$'))) &&
+             data.correct is bool &&
+             data.rtMs is number && data.rtMs >= 0 && data.rtMs <= 3600000 &&
+             (!('firstMoveMs' in data) || data.firstMoveMs == null ||
+              (data.firstMoveMs is number && data.firstMoveMs >= 0 && data.firstMoveMs <= 3600000)) &&
+             data.attempts is int && data.attempts >= 0 && data.attempts <= 1000 &&
+             (!('hintsUsed' in data) || (data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 100)) &&
+             data.guessClass is string &&
+             data.guessClass.matches('^(deliberate|uncertain|rapid_guess|lucky_fast)$') &&
+             (!('errorType' in data) || data.errorType == null ||
+              (data.errorType is string && data.errorType.matches('^(|none|perseverative|set_loss|commission|omission|incongruent_interference|excess_moves|rule_violation|distractor_perceptual|constraint_conflict|logical_inconsistency|order_error|incomplete)$'))) &&
+             isValidId64(data.sessionId) &&
+             (!('sessionMinute' in data) || (data.sessionMinute is number && data.sessionMinute >= 0 && data.sessionMinute <= 1440)) &&
+             (!('meta' in data) || data.meta == null || (data.meta is map && data.meta.size() <= 12)) &&
+             isValidTimestampOrEpochMs(data.timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /families/{familyId} {
+      allow read: if isFamilyOwner(familyId);
+
+      allow create: if isFamilyOwner(familyId) &&
+                       uidUnchanged() &&
+                       isValidFamily(request.resource.data, familyId) &&
+                       isValidPlanOnCreate(request.resource.data.plan);
+
+      allow update: if isFamilyOwner(familyId) &&
+                       resource.data.ownerUid == request.auth.uid &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['ownerUid', 'createdAt']) &&
+                       isValidFamily(request.resource.data, familyId) &&
+                       isValidPlanOnUpdate(request.resource.data.plan, resource.data.plan);
+
+      allow delete: if isFamilyOwner(familyId) &&
+                       resource.data.ownerUid == request.auth.uid;
+
+      // Child profiles within the parent's Family Space
+      match /profiles/{profileId} {
+        allow read: if isFamilyOwner(familyId);
+
+        allow create: if isFamilyOwner(familyId) &&
+                         familyExistsAfter(familyId) &&
+                         isValidProfile(request.resource.data, profileId);
+
+        allow update: if isFamilyOwner(familyId) &&
+                         familyExistsAfter(familyId) &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                         isValidProfile(request.resource.data, profileId);
+
+        allow delete: if isFamilyOwner(familyId);
+
+        // Append-only cognitive trial telemetry (parent may delete for COPPA compliance)
+        match /trials/{trialId} {
+          allow read: if isFamilyOwner(familyId);
+
+          allow create: if isFamilyOwner(familyId) &&
+                           isValidId64(trialId) &&
+                           profileExistsAfter(familyId, profileId) &&
+                           isValidTrial(request.resource.data, profileId, trialId);
+
+          allow update: if false;
+
+          allow delete: if isFamilyOwner(familyId);
+        }
+      }
+    }
+
+    // Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

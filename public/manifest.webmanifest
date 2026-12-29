@@ -1,0 +1,18 @@
+{
+  "name": "learnfun",
+  "short_name": "learnfun",
+  "description": "Calm thinking puzzles and open-ended play for ages 4 to 10.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f0e6",
+  "theme_color": "#2d6a4f",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,316 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { GameComponentProps } from '../../types/models';
+import {
+  PEG_CAPACITIES,
+  applyTowerMove,
+  cloneTower,
+  generateTowerPuzzle,
+  serializeTower,
+  solveTowerBFS,
+  type BeadColor,
+  type TowerState,
+} from '../generators/towerGen';
+import { soundEngine } from '../../engine/audio';
+
+const BEAD_FILL: Record<BeadColor, string> = {
+  red: 'var(--piece-red)',
+  blue: 'var(--piece-blue)',
+  yellow: 'var(--piece-yellow)',
+};
+
+function BeadGraphic({ color, lifted = false }: { color: BeadColor; lifted?: boolean }) {
+  return (
+    <svg
+      width="42"
+      height="42"
+      viewBox="0 0 42 42"
+      aria-hidden="true"
+      style={{
+        transform: lifted ? 'translateY(-8px) scale(1.06)' : undefined,
+        transition: 'transform 160ms var(--ease-standard)',
+      }}
+    >
+      <circle cx="21" cy="21" r="17" fill={BEAD_FILL[color]} stroke="var(--ink)" strokeWidth="2" />
+      {/* Colorblind-safe inner symbol per bead */}
+      {color === 'red' && <circle cx="21" cy="21" r="5" fill="#fffdf6" />}
+      {color === 'blue' && <rect x="16" y="16" width="10" height="10" rx="1.5" fill="#fffdf6" />}
+      {color === 'yellow' && <polygon points="21,14 27,26 15,26" fill="#fffdf6" />}
+    </svg>
+  );
+}
+
+function PegRack({
+  state,
+  interactive,
+  selectedPeg,
+  hintFrom,
+  hintTo,
+  onTapPeg,
+}: {
+  state: TowerState;
+  interactive: boolean;
+  selectedPeg: number | null;
+  hintFrom?: number;
+  hintTo?: number;
+  onTapPeg?: (pegIdx: 0 | 1 | 2) => void;
+}) {
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, minmax(76px, 92px))',
+        gap: 'var(--space-3)',
+        alignItems: 'end',
+        padding: 'var(--space-4) var(--space-4) var(--space-3)',
+        background: 'var(--surface-raised)',
+        borderRadius: 'var(--radius-card)',
+        border: 'var(--border-width) solid var(--border-strong)',
+      }}
+    >
+      {([0, 1, 2] as const).map((pegIdx) => {
+        const cap = PEG_CAPACITIES[pegIdx];
+        const beads = state[pegIdx];
+        const pegHeight = cap * 46 + 18;
+        const isSelected = selectedPeg === pegIdx;
+        const isHint = hintFrom === pegIdx || hintTo === pegIdx;
+
+        const inner = (
+          <div
+            style={{
+              position: 'relative',
+              height: 162,
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+            }}
+          >
+            {/* Vertical wooden dowel */}
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                width: 10,
+                height: pegHeight,
+                borderRadius: '5px 5px 0 0',
+                background: isHint ? 'var(--accent)' : 'var(--surface-tray-edge)',
+                border: '1.5px solid var(--ink)',
+              }}
+            />
+            {/* Stacked beads bottom-up */}
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                display: 'flex',
+                flexDirection: 'column-reverse',
+                alignItems: 'center',
+                gap: 2,
+                paddingBottom: 2,
+              }}
+            >
+              {beads.map((b, i) => (
+                <BeadGraphic
+                  key={`${b}-${i}`}
+                  color={b}
+                  lifted={isSelected && i === beads.length - 1}
+                />
+              ))}
+            </div>
+          </div>
+        );
+
+        if (!interactive) {
+          return (
+            <div key={pegIdx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              {inner}
+              <div style={{ width: '100%', height: 8, borderRadius: 4, background: 'var(--surface-tray-edge)' }} />
+            </div>
+          );
+        }
+
+        return (
+          <button
+            key={pegIdx}
+            type="button"
+            onClick={() => onTapPeg?.(pegIdx)}
+            aria-label={`Peg ${pegIdx + 1}, holds ${beads.length} of ${cap} beads`}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 4,
+              padding: 'var(--space-2)',
+              borderColor: isSelected || isHint ? 'var(--accent)' : 'var(--border)',
+              background: isSelected ? 'var(--accent-tint)' : 'var(--surface)',
+            }}
+          >
+            {inner}
+            <span className="tabular" style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+              {beads.length}/{cap}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TowerGame({
+  difficulty,
+  hintLevel,
+  puzzleSeed,
+  onFirstInteract,
+  onComplete,
+}: GameComponentProps) {
+  const puzzle = useMemo(
+    () => generateTowerPuzzle(difficulty, puzzleSeed),
+    [difficulty, puzzleSeed]
+  );
+
+  const startRef = useRef(performance.now());
+  const firstMoveRef = useRef<number | null>(null);
+
+  const [state, setState] = useState<TowerState>(() => cloneTower(puzzle.start));
+  const [selectedPeg, setSelectedPeg] = useState<0 | 1 | 2 | null>(null);
+  const [movesMade, setMovesMade] = useState(0);
+  const [ruleViolations, setRuleViolations] = useState(0);
+  const [solved, setSolved] = useState(false);
+
+  useEffect(() => {
+    startRef.current = performance.now();
+    firstMoveRef.current = null;
+    setState(cloneTower(puzzle.start));
+    setSelectedPeg(null);
+    setMovesMade(0);
+    setRuleViolations(0);
+    setSolved(false);
+  }, [puzzle]);
+
+  const optimalHint = useMemo(() => {
+    if (hintLevel < 1 || solved) return null;
+    const path = solveTowerBFS(state, puzzle.goal);
+    return path[0] ?? null;
+  }, [hintLevel, solved, state, puzzle.goal]);
+
+  const handleTapPeg = (pegIdx: 0 | 1 | 2) => {
+    if (solved) return;
+    const now = performance.now();
+
+    if (selectedPeg === null) {
+      if (state[pegIdx].length === 0) {
+        soundEngine.playNeutralTryAgain();
+        return;
+      }
+      if (firstMoveRef.current === null) {
+        firstMoveRef.current = now - startRef.current;
+        onFirstInteract?.();
+      }
+      soundEngine.playTap();
+      setSelectedPeg(pegIdx);
+      return;
+    }
+
+    if (selectedPeg === pegIdx) {
+      soundEngine.playTap();
+      setSelectedPeg(null);
+      return;
+    }
+
+    const next = applyTowerMove(state, { from: selectedPeg, to: pegIdx });
+    if (!next) {
+      soundEngine.playNeutralTryAgain();
+      setRuleViolations((v) => v + 1);
+      setSelectedPeg(null);
+      return;
+    }
+
+    const nextMoves = movesMade + 1;
+    soundEngine.playStep(nextMoves);
+    setState(next);
+    setMovesMade(nextMoves);
+    setSelectedPeg(null);
+
+    if (serializeTower(next) === serializeTower(puzzle.goal)) {
+      soundEngine.playSuccess();
+      setSolved(true);
+      const excessMoves = Math.max(0, nextMoves - puzzle.optimalMoves);
+      setTimeout(() => {
+        onComplete({
+          correct: excessMoves <= 2,
+          rtMs: Math.round(now - startRef.current),
+          firstMoveMs: Math.round(firstMoveRef.current ?? now - startRef.current),
+          attempts: nextMoves,
+          hintsUsed: hintLevel,
+          errorType: excessMoves > 2 ? 'excess_moves' : ruleViolations > 0 ? 'rule_violation' : 'none',
+          meta: {
+            optimalMoves: puzzle.optimalMoves,
+            movesMade: nextMoves,
+            excessMoves,
+            ruleViolations,
+          },
+        });
+      }, 450);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          alignItems: 'flex-start',
+          gap: 'var(--space-6)',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <span style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', fontWeight: 500 }}>
+            Match this
+          </span>
+          <PegRack state={puzzle.goal} interactive={false} selectedPeg={null} />
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <span style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', fontWeight: 500 }}>
+            Your pegs · <span className="tabular">{movesMade}</span> moves (best {puzzle.optimalMoves})
+          </span>
+          <PegRack
+            state={state}
+            interactive={!solved}
+            selectedPeg={selectedPeg}
+            hintFrom={optimalHint?.from}
+            hintTo={hintLevel >= 2 ? optimalHint?.to : undefined}
+            onTapPeg={handleTapPeg}
+          />
+        </div>
+      </div>
+
+      {hintLevel >= 1 && optimalHint && (
+        <div className="feedback-banner neutral" role="status">
+          {hintLevel === 1
+            ? `Try lifting the top bead from peg ${optimalHint.from + 1}.`
+            : `Move the top bead from peg ${optimalHint.from + 1} to peg ${optimalHint.to + 1}.`}
+        </div>
+      )}
+
+      <div>
+        <button
+          type="button"
+          className="btn-quiet"
+          onClick={() => {
+            soundEngine.playTap();
+            setState(cloneTower(puzzle.start));
+            setSelectedPeg(null);
+            setMovesMade(0);
+          }}
+          disabled={solved || movesMade === 0}
+        >
+          Reset beads
+        </button>
+      </div>
+    </div>
+  );
+}
