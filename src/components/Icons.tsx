@@ -389,9 +389,13 @@ export function UiIcon({
     | 'shelf'
     | 'print'
     | 'download'
+    | 'upload'
     | 'play'
     | 'pause'
-    | 'trash';
+    | 'trash'
+    | 'help'
+    | 'edit'
+    | 'key';
   size?: number;
 }) {
   return (
@@ -467,6 +471,30 @@ export function UiIcon({
       {name === 'download' && (
         <>
           <path d="M12 3 V15 M7 10 L12 15 L17 10 M4 20 H20" />
+        </>
+      )}
+      {name === 'upload' && (
+        <>
+          <path d="M12 15 V3 M7 8 L12 3 L17 8 M4 20 H20" />
+        </>
+      )}
+      {name === 'help' && (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.5 9.5 A2.5 2.5 0 0 1 14.5 9.5 C14.5 11.5 12 12 12 14" />
+          <circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none" />
+        </>
+      )}
+      {name === 'edit' && (
+        <>
+          <path d="M4 20 H8 L19 9 L15 5 L4 16 V20 Z" />
+          <path d="M13 7 L17 11" />
+        </>
+      )}
+      {name === 'key' && (
+        <>
+          <circle cx="8" cy="15" r="4" />
+          <path d="M11 12 L20 3 M17 6 L20 9 M14 9 L17 12" />
         </>
       )}
       {name === 'play' && <polygon points="6,4 20,12 6,20" fill="currentColor" />}

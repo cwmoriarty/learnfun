@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ChildProfile,
   ChildSettings,
@@ -10,38 +10,90 @@ import {
   analyzeChildProfile,
   formatClinicianSummaryText,
 } from '../engine/psychometrics';
-import { exportFamilyJson } from '../engine/storage';
+import {
+  exportFamilyJson,
+  hashParentPin,
+  importFamilyJson,
+  updateChildProfileDetails,
+} from '../engine/storage';
 import { GAME_BY_ID, GAMES } from '../games/registry';
 import { PictureArt, UiIcon } from './Icons';
 import { ParentalGate } from './ParentalGate';
+import { EditProfileModal } from './EditProfileModal';
+import { ModalDialog } from './ModalDialog';
 import { soundEngine } from '../engine/audio';
 
 type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'settings';
+
+const TAB_ORDER: ParentTab[] = ['overview', 'flags', 'guessing', 'next', 'settings'];
 
 interface ParentDashboardProps {
   family: FamilySpace;
   initialProfileId: string;
   onUpdateProfile: (profileId: string, updater: (p: ChildProfile) => ChildProfile) => void;
+  onUpdateDefaultTheme: (theme: ThemeId) => void;
+  onReplaceFamily: (next: FamilySpace) => void;
   onDeleteProfile: (profileId: string) => void;
   onAddProfile: () => void;
   onExit: () => void;
+}
+
+function triggerFileShareOrDownload(filename: string, content: string, mimeType: string) {
+  // Native iOS Share Sheet inside WKWebView
+  if (window.webkit?.messageHandlers?.learnfunShare) {
+    window.webkit.messageHandlers.learnfunShare.postMessage({ filename, content, mimeType });
+    return;
+  }
+  const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  // Keep ObjectURL alive long enough for Safari WebKit download reader
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export function ParentDashboard({
   family,
   initialProfileId,
   onUpdateProfile,
+  onUpdateDefaultTheme,
+  onReplaceFamily,
   onDeleteProfile,
   onAddProfile,
   onExit,
 }: ParentDashboardProps) {
   const [selectedId, setSelectedId] = useState(initialProfileId);
   const [tab, setTab] = useState<ParentTab>('overview');
+  const [editOpen, setEditOpen] = useState(false);
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [newPin, setNewPin] = useState('');
   const [gateAction, setGateAction] = useState<{
     purpose: string;
     run: () => void;
   } | null>(null);
-  const [appliedNote, setAppliedNote] = useState('');
+  const [appliedNote, setAppliedNote] = useState<{ tone: 'good' | 'warn'; text: string } | null>(
+    null
+  );
+
+  const noteTimerRef = useRef<number | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current !== null) window.clearTimeout(noteTimerRef.current);
+    };
+  }, []);
+
+  const showNote = (text: string, tone: 'good' | 'warn' = 'good') => {
+    setAppliedNote({ tone, text });
+    if (noteTimerRef.current !== null) window.clearTimeout(noteTimerRef.current);
+    noteTimerRef.current = window.setTimeout(() => {
+      noteTimerRef.current = null;
+      setAppliedNote(null);
+    }, 3200);
+  };
 
   const profile =
     family.profiles.find((p) => p.id === selectedId) ?? family.profiles[0] ?? null;
@@ -75,32 +127,60 @@ export function ParentDashboard({
       settings: { ...p.settings, ...patch },
       updatedAt: Date.now(),
     }));
-    if (note) {
-      setAppliedNote(note);
-      window.setTimeout(() => setAppliedNote(''), 2600);
+    if (patch.theme) {
+      onUpdateDefaultTheme(patch.theme);
     }
+    if (note) showNote(note, 'good');
   };
 
   const downloadSummary = () => {
     const text = formatClinicianSummaryText(profile, report);
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learnfun-summary-${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerFileShareOrDownload(
+      `learnfun-summary-${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`,
+      text,
+      'text/plain'
+    );
   };
 
   const downloadBackupJson = () => {
     const json = exportFamilyJson(family);
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `learnfun-family-backup.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerFileShareOrDownload('learnfun-family-backup.json', json, 'application/json');
+  };
+
+  const printSummary = () => {
+    if (window.webkit?.messageHandlers?.learnfunPrint) {
+      window.webkit.messageHandlers.learnfunPrint.postMessage({
+        title: `learnfun Summary - ${profile.name}`,
+      });
+      return;
+    }
+    window.print();
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      const parsed = importFamilyJson(text);
+      if (!parsed.ok) {
+        soundEngine.playNeutralTryAgain();
+        showNote(parsed.error, 'warn');
+        return;
+      }
+      soundEngine.playSuccess();
+      onReplaceFamily(parsed.family);
+      if (parsed.family.profiles[0]) {
+        setSelectedId(parsed.family.profiles[0].id);
+      }
+      showNote(
+        `Restored ${parsed.family.profiles.length} profile(s) and ${parsed.family.trials.length} trial(s).`,
+        'good'
+      );
+    };
+    reader.readAsText(file);
   };
 
   const recentTrials = family.trials
@@ -108,8 +188,42 @@ export function ParentDashboard({
     .slice(-15)
     .reverse();
 
+  const cm = report.clinicalMetrics;
+  const clinicalItems: { label: string; value: string }[] = [
+    ...(cm.corsiForwardMax !== null ? [{ label: 'Corsi forward span', value: `${cm.corsiForwardMax} blocks` }] : []),
+    ...(cm.corsiBackwardMax !== null ? [{ label: 'Corsi backward span', value: `${cm.corsiBackwardMax} blocks` }] : []),
+    ...(cm.sieglerHighestStage ? [{ label: 'Balance rule stage', value: cm.sieglerHighestStage }] : []),
+    ...(cm.towerMedianPlanMs !== null ? [{ label: 'Tower first-move plan', value: `${(cm.towerMedianPlanMs / 1000).toFixed(1)}s` }] : []),
+    ...(cm.flankerInterferenceMs !== null
+      ? [{ label: 'Flanker interference', value: `${cm.flankerInterferenceMs >= 0 ? '+' : ''}${cm.flankerInterferenceMs}ms` }]
+      : []),
+    ...(cm.mastermindConsistencyPct !== null
+      ? [{ label: 'Mastermind consistency', value: `${cm.mastermindConsistencyPct}%` }]
+      : []),
+  ];
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setTab(TAB_ORDER[(idx + 1) % TAB_ORDER.length]);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setTab(TAB_ORDER[(idx + TAB_ORDER.length - 1) % TAB_ORDER.length]);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+      {/* Hidden file picker for backup restore */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="visually-hidden"
+        onChange={handleImportFile}
+        aria-label="Choose backup JSON file"
+      />
+
       {/* Header + Profile Switcher */}
       <div className="stage-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
@@ -143,6 +257,10 @@ export function ParentDashboard({
               ))}
             </select>
           )}
+          <button type="button" className="btn-quiet" onClick={() => setEditOpen(true)}>
+            <UiIcon name="edit" />
+            <span>Edit</span>
+          </button>
           <button type="button" className="btn-soft" onClick={onAddProfile}>
             <UiIcon name="plus" />
             <span>Add child</span>
@@ -151,13 +269,13 @@ export function ParentDashboard({
       </div>
 
       {appliedNote && (
-        <div className="feedback-banner good" role="status">
+        <div className={`feedback-banner ${appliedNote.tone}`} role="status">
           <UiIcon name="check" size={16} />
-          <span>{appliedNote}</span>
+          <span>{appliedNote.text}</span>
         </div>
       )}
 
-      {/* Tabs */}
+      {/* Accessible Tabs */}
       <div className="parent-tabs no-print" role="tablist" aria-label="Parent dashboard sections">
         {(
           [
@@ -167,12 +285,16 @@ export function ParentDashboard({
             ['next', 'Next Steps'],
             ['settings', 'Settings'],
           ] as [ParentTab, string][]
-        ).map(([id, label]) => (
+        ).map(([id, label], idx) => (
           <button
             key={id}
+            id={`tab-${id}`}
             type="button"
             role="tab"
             aria-selected={tab === id}
+            aria-controls={`panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
             onClick={() => {
               soundEngine.playTap();
               setTab(id);
@@ -185,11 +307,20 @@ export function ParentDashboard({
 
       {/* TAB 1: OVERVIEW */}
       {tab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <section
+          id="panel-overview"
+          role="tabpanel"
+          aria-labelledby="tab-overview"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
+        >
           <div className="stat-row">
             <div className="stat-card">
               <span className="stat-label">Deliberate accuracy</span>
-              <span className="stat-value">{report.totalTrials > 0 ? `${report.deliberateAccuracyPct}%` : '—'}</span>
+              <span className="stat-value">
+                {report.deliberateCount + report.uncertainCount > 0
+                  ? `${report.deliberateAccuracyPct}%`
+                  : '—'}
+              </span>
               <span className="stat-sub">Target flow zone: ~85%</span>
             </div>
             <div className="stat-card">
@@ -202,7 +333,9 @@ export function ParentDashboard({
             <div className="stat-card">
               <span className="stat-label">Reasoning & Spatial (GAI)</span>
               <span className="stat-value">{report.gaiScore}</span>
-              <span className="stat-sub">Age-{profile.age} baseline: {report.expectedForAge}</span>
+              <span className="stat-sub">
+                Age-{profile.age} baseline: {report.expectedForAge}
+              </span>
             </div>
             <div className="stat-card">
               <span className="stat-label">Proficiency & Control (CPI)</span>
@@ -214,11 +347,12 @@ export function ParentDashboard({
           </div>
 
           <div className="dashboard-split">
-            {/* Domain Bar Chart vs Age Reference */}
             <div className="card-raised">
               <div className="section-heading">
                 <h2>Domain Profile</h2>
-                <span className="section-meta">Dashed line = age-{profile.age} reference ({report.expectedForAge})</span>
+                <span className="section-meta">
+                  Dashed line = age-{profile.age} reference ({report.expectedForAge})
+                </span>
               </div>
               <figure style={{ margin: 0 }}>
                 <svg
@@ -227,7 +361,6 @@ export function ParentDashboard({
                   role="img"
                   aria-label="Horizontal bar chart comparing seven cognitive domain scores against age baseline"
                 >
-                  {/* Reference grid */}
                   {[25, 50, 75, 100].map((v) => {
                     const x = 160 + (v / 100) * 340;
                     return (
@@ -240,7 +373,6 @@ export function ParentDashboard({
                     );
                   })}
 
-                  {/* Age baseline dashed marker */}
                   <line
                     x1={160 + (report.expectedForAge / 100) * 340}
                     y1="8"
@@ -267,21 +399,9 @@ export function ParentDashboard({
                           width={barW}
                           height="16"
                           rx="4"
-                          fill={
-                            isAbove
-                              ? 'var(--accent)'
-                              : isBelow
-                                ? 'var(--warn)'
-                                : 'var(--piece-blue)'
-                          }
+                          fill={isAbove ? 'var(--accent)' : isBelow ? 'var(--warn)' : 'var(--piece-blue)'}
                         />
-                        <text
-                          x={166 + barW}
-                          y={y + 15}
-                          fontSize="12"
-                          fill="var(--ink-secondary)"
-                          className="mono"
-                        >
+                        <text x={166 + barW} y={y + 15} fontSize="12" fill="var(--ink-secondary)" className="mono">
                           {d.rating}
                         </text>
                       </g>
@@ -294,40 +414,69 @@ export function ParentDashboard({
               </figure>
             </div>
 
-            {/* Accessible Semantic Data Table */}
             <div className="card">
-              <h2 style={{ marginBottom: 'var(--space-3)' }}>Domain Details</h2>
-              <table className="data-table">
-                <caption className="visually-hidden">Cognitive domain metrics</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Domain</th>
-                    <th scope="col" className="num">Score</th>
-                    <th scope="col" className="num">vs Age</th>
-                    <th scope="col" className="num">Trials</th>
-                    <th scope="col" className="num">Guess</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.domains.map((d) => (
-                    <tr key={d.domain}>
-                      <td>{d.label}</td>
-                      <td className="num">{d.rating}</td>
-                      <td className="num">{d.deltaFromAge >= 0 ? `+${d.deltaFromAge}` : d.deltaFromAge}</td>
-                      <td className="num">{d.trials}</td>
-                      <td className="num">{d.rapidGuessPct}%</td>
+              <h2 id="domain-details-caption" style={{ marginBottom: 'var(--space-3)' }}>
+                Domain Details
+              </h2>
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="domain-details-caption"
+                className="table-wrapper"
+              >
+                <table className="data-table domain-details-table">
+                  <caption className="visually-hidden">Cognitive domain metrics</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Domain</th>
+                      <th scope="col" className="num">Score</th>
+                      <th scope="col" className="num">vs Age</th>
+                      <th scope="col" className="num">Trials</th>
+                      <th scope="col" className="num">Guess</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {report.domains.map((d) => (
+                      <tr key={d.domain}>
+                        <th scope="row">{d.label}</th>
+                        <td className="num">{d.rating}</td>
+                        <td className="num">{d.deltaFromAge >= 0 ? `+${d.deltaFromAge}` : d.deltaFromAge}</td>
+                        <td className="num">{d.trials}</td>
+                        <td className="num">{d.rapidGuessPct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
+
+          {clinicalItems.length > 0 && (
+            <div className="card-raised">
+              <h2 style={{ marginBottom: 'var(--space-3)' }}>Task Details</h2>
+              <div className="stat-row">
+                {clinicalItems.map((item) => (
+                  <div key={item.label} className="stat-card" style={{ background: 'var(--surface)' }}>
+                    <span className="stat-label">{item.label}</span>
+                    <span className="stat-value" style={{ fontSize: '1.25rem' }}>
+                      {item.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
       {/* TAB 2: 2E PROFILE & FLAGS */}
       {tab === 'flags' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <section
+          id="panel-flags"
+          role="tabpanel"
+          aria-labelledby="tab-flags"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
+        >
           <div className="card" style={{ background: 'var(--surface-subtle)' }}>
             <p style={{ fontSize: '0.92rem', color: 'var(--ink-secondary)' }}>
               These notes show patterns from the games—not medical diagnoses.
@@ -370,12 +519,17 @@ export function ParentDashboard({
               ))}
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* TAB 3: GUESSING & PACING */}
       {tab === 'guessing' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <section
+          id="panel-guessing"
+          role="tabpanel"
+          aria-labelledby="tab-guessing"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
+        >
           <div className="stat-row">
             <div className="stat-card">
               <span className="stat-label">Deliberate trials</span>
@@ -399,71 +553,148 @@ export function ParentDashboard({
             </div>
           </div>
 
+          {report.sessionTrend.length >= 2 && (
+            <div className="card-raised">
+              <div className="section-heading">
+                <h2>Session Trend</h2>
+                <span className="section-meta">Green = accuracy · Amber = rapid guess</span>
+              </div>
+              <svg
+                width="100%"
+                viewBox="0 0 540 160"
+                role="img"
+                aria-label="Session accuracy and rapid guessing trend across recent play sets"
+              >
+                {[0, 50, 100].map((v) => {
+                  const y = 132 - (v / 100) * 112;
+                  return (
+                    <g key={v}>
+                      <line x1="42" y1={y} x2="520" y2={y} stroke="var(--border)" strokeWidth="1" />
+                      <text x="34" y={y + 4} textAnchor="end" fontSize="11" fill="var(--ink-muted)" className="mono">
+                        {v}%
+                      </text>
+                    </g>
+                  );
+                })}
+                {/* 85% Flow target line */}
+                <line
+                  x1="42"
+                  y1={132 - 0.85 * 112}
+                  x2="520"
+                  y2={132 - 0.85 * 112}
+                  stroke="var(--accent)"
+                  strokeWidth="1"
+                  strokeDasharray="4 4"
+                  opacity="0.55"
+                />
+                {(() => {
+                  const pts = report.sessionTrend;
+                  const stepX = 460 / Math.max(1, pts.length - 1);
+                  const accPoints = pts
+                    .map((p, i) => `${52 + i * stepX},${132 - (p.accuracyPct / 100) * 112}`)
+                    .join(' ');
+                  const guessPoints = pts
+                    .map((p, i) => `${52 + i * stepX},${132 - (p.guessingPct / 100) * 112}`)
+                    .join(' ');
+                  return (
+                    <>
+                      <polyline fill="none" stroke="var(--accent)" strokeWidth="2.5" points={accPoints} />
+                      <polyline fill="none" stroke="var(--warn)" strokeWidth="2.2" strokeDasharray="5 3" points={guessPoints} />
+                      {pts.map((p, i) => {
+                        const x = 52 + i * stepX;
+                        const ay = 132 - (p.accuracyPct / 100) * 112;
+                        const gy = 132 - (p.guessingPct / 100) * 112;
+                        return (
+                          <g key={p.sessionId}>
+                            <circle cx={x} cy={ay} r="4" fill="var(--accent)" />
+                            <circle cx={x} cy={gy} r="3.5" fill="var(--warn)" />
+                            <text x={x} y="150" textAnchor="middle" fontSize="11" fill="var(--ink-muted)" className="mono">
+                              {p.label}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+              </svg>
+            </div>
+          )}
+
           <div className="dashboard-split">
             <div className="card-raised">
-              <h2 style={{ marginBottom: 'var(--space-3)' }}>Session Fatigue Curve</h2>
-              <table className="data-table">
-                <caption className="visually-hidden">Accuracy and guessing by session minute</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Window</th>
-                    <th scope="col" className="num">Trials</th>
-                    <th scope="col" className="num">Accuracy</th>
-                    <th scope="col" className="num">Rapid guess</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.fatigueBuckets.map((b) => (
-                    <tr key={b.label}>
-                      <td>{b.label}</td>
-                      <td className="num">{b.trials}</td>
-                      <td className="num">{b.trials > 0 ? `${b.accuracyPct}%` : '—'}</td>
-                      <td className="num">{b.trials > 0 ? `${b.rapidGuessPct}%` : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="card">
-              <h2 style={{ marginBottom: 'var(--space-3)' }}>Recent Trials</h2>
-              {recentTrials.length === 0 ? (
-                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
-                  No puzzles completed yet.
-                </p>
-              ) : (
-                <table className="data-table">
-                  <caption className="visually-hidden">Recent puzzle trials</caption>
+              <h2 id="fatigue-caption" style={{ marginBottom: 'var(--space-3)' }}>
+                Session Fatigue Curve
+              </h2>
+              <div tabIndex={0} role="region" aria-labelledby="fatigue-caption" className="table-wrapper">
+                <table className="data-table fatigue-table">
+                  <caption className="visually-hidden">Accuracy and guessing by session minute</caption>
                   <thead>
                     <tr>
-                      <th scope="col">Game</th>
-                      <th scope="col">Pace</th>
-                      <th scope="col" className="num">Time</th>
-                      <th scope="col" className="num">Result</th>
+                      <th scope="col">Window</th>
+                      <th scope="col" className="num">Trials</th>
+                      <th scope="col" className="num">Accuracy</th>
+                      <th scope="col" className="num">Rapid guess</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {recentTrials.map((t) => (
-                      <tr key={t.id}>
-                        <td>{GAME_BY_ID[t.gameId]?.title ?? t.gameId}</td>
-                        <td>{t.guessClass.replace('_', ' ')}</td>
-                        <td className="num">{(t.rtMs / 1000).toFixed(1)}s</td>
-                        <td className="num">{t.correct ? 'Solved' : 'Missed'}</td>
+                    {report.fatigueBuckets.map((b) => (
+                      <tr key={b.label}>
+                        <th scope="row">{b.label}</th>
+                        <td className="num">{b.trials}</td>
+                        <td className="num">{b.trials > 0 ? `${b.accuracyPct}%` : '—'}</td>
+                        <td className="num">{b.trials > 0 ? `${b.rapidGuessPct}%` : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              )}
+              </div>
             </div>
+
+            {recentTrials.length > 0 && (
+              <div className="card">
+                <h2 id="recent-trials-caption" style={{ marginBottom: 'var(--space-3)' }}>
+                  Recent Trials
+                </h2>
+                <div tabIndex={0} role="region" aria-labelledby="recent-trials-caption" className="table-wrapper">
+                  <table className="data-table recent-trials-table">
+                    <caption className="visually-hidden">Recent puzzle trials</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Game</th>
+                        <th scope="col">Pace</th>
+                        <th scope="col" className="num">Time</th>
+                        <th scope="col" className="num">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recentTrials.map((t) => (
+                        <tr key={t.id}>
+                          <th scope="row">{GAME_BY_ID[t.gameId]?.title ?? t.gameId}</th>
+                          <td>{t.guessClass.replace('_', ' ')}</td>
+                          <td className="num">{(t.rtMs / 1000).toFixed(1)}s</td>
+                          <td className="num">{t.correct ? 'Solved' : 'Missed'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
+        </section>
       )}
 
       {/* TAB 4: NEXT STEPS & SPECIALIST SUMMARY */}
       {tab === 'next' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <section
+          id="panel-next"
+          role="tabpanel"
+          aria-labelledby="tab-next"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
+        >
           <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }} className="no-print">
-            <button type="button" className="btn-primary" onClick={() => window.print()}>
+            <button type="button" className="btn-primary" onClick={printSummary}>
               <UiIcon name="print" />
               <span>Print Specialist Summary</span>
             </button>
@@ -490,31 +721,40 @@ export function ParentDashboard({
           </div>
 
           <div className="card">
-            <h2 style={{ marginBottom: 'var(--space-3)' }}>Games</h2>
-            <table className="data-table">
-              <caption className="visually-hidden">Classic source for each game</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Game</th>
-                  <th scope="col">Based on</th>
-                </tr>
-              </thead>
-              <tbody>
-                {GAMES.map((g) => (
-                  <tr key={g.id}>
-                    <td>{g.title}</td>
-                    <td style={{ color: 'var(--ink-secondary)' }}>{g.classicOrigin}</td>
+            <h2 id="games-origin-caption" style={{ marginBottom: 'var(--space-3)' }}>
+              Games
+            </h2>
+            <div tabIndex={0} role="region" aria-labelledby="games-origin-caption" className="table-wrapper">
+              <table className="data-table games-table">
+                <caption className="visually-hidden">Classic source for each game</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Game</th>
+                    <th scope="col">Based on</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {GAMES.map((g) => (
+                    <tr key={g.id}>
+                      <th scope="row">{g.title}</th>
+                      <td style={{ color: 'var(--ink-secondary)' }}>{g.classicOrigin}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </section>
       )}
 
       {/* TAB 5: SETTINGS & PROFILES */}
       {tab === 'settings' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <section
+          id="panel-settings"
+          role="tabpanel"
+          aria-labelledby="tab-settings"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
+        >
           <div className="card-raised">
             <h2 style={{ marginBottom: 'var(--space-2)' }}>Theme</h2>
             <div className="setting-row">
@@ -633,7 +873,7 @@ export function ParentDashboard({
           </div>
 
           <div className="card-raised">
-            <h2 style={{ marginBottom: 'var(--space-3)' }}>Picture Key & Profiles</h2>
+            <h2 style={{ marginBottom: 'var(--space-3)' }}>Profiles & Security</h2>
             <div className="setting-row">
               <span>{profile.name}'s picture key (forward)</span>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -651,23 +891,59 @@ export function ParentDashboard({
               </div>
             </div>
             <div className="setting-row">
-              <span>Manage family data</span>
+              <span>Parent PIN lock</span>
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                <button type="button" className="btn-soft" onClick={onAddProfile}>
-                  <UiIcon name="plus" />
-                  <span>Add player</span>
+                {profile.settings.parentPinHash ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-soft"
+                      onClick={() => {
+                        setNewPin('');
+                        setPinDialogOpen(true);
+                      }}
+                    >
+                      <UiIcon name="key" size={16} />
+                      <span>Change PIN</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-quiet"
+                      onClick={() =>
+                        setGateAction({
+                          purpose: 'Confirm grown-up access to remove the Parent PIN.',
+                          run: () => patchSettings({ parentPinHash: undefined }, 'Parent PIN removed'),
+                        })
+                      }
+                    >
+                      Remove PIN
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={() => {
+                      setNewPin('');
+                      setPinDialogOpen(true);
+                    }}
+                  >
+                    <UiIcon name="key" size={16} />
+                    <span>Set 4-digit PIN</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="setting-row">
+              <span>Manage profiles</span>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                <button type="button" className="btn-soft" onClick={() => setEditOpen(true)}>
+                  <UiIcon name="edit" size={16} />
+                  <span>Edit profile</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setGateAction({
-                      purpose: 'Confirm grown-up access to export family data backup.',
-                      run: downloadBackupJson,
-                    })
-                  }
-                >
-                  <UiIcon name="download" />
-                  <span>Export backup</span>
+                <button type="button" className="btn-soft" onClick={onAddProfile}>
+                  <UiIcon name="plus" size={16} />
+                  <span>Add player</span>
                 </button>
                 <button
                   type="button"
@@ -679,14 +955,134 @@ export function ParentDashboard({
                     })
                   }
                 >
-                  <UiIcon name="trash" />
+                  <UiIcon name="trash" size={16} />
                   <span>Remove profile</span>
                 </button>
               </div>
             </div>
+            <div className="setting-row">
+              <span>Backup & restore</span>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setGateAction({
+                      purpose: 'Confirm grown-up access to export family backup JSON.',
+                      run: downloadBackupJson,
+                    })
+                  }
+                >
+                  <UiIcon name="download" size={16} />
+                  <span>Export backup</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setGateAction({
+                      purpose: 'Confirm grown-up access to restore a saved family backup JSON.',
+                      run: () => importInputRef.current?.click(),
+                    })
+                  }
+                >
+                  <UiIcon name="upload" size={16} />
+                  <span>Import backup</span>
+                </button>
+              </div>
+            </div>
+            <div className="setting-row">
+              <span>About</span>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  onClick={() =>
+                    setGateAction({
+                      purpose: 'Confirm grown-up access to open Privacy Policy.',
+                      run: () => window.open('/privacy/', '_blank', 'noopener,noreferrer'),
+                    })
+                  }
+                >
+                  Privacy
+                </button>
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  onClick={() =>
+                    setGateAction({
+                      purpose: 'Confirm grown-up access to open Parent Support.',
+                      run: () => window.open('/support/', '_blank', 'noopener,noreferrer'),
+                    })
+                  }
+                >
+                  Support
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        </section>
       )}
+
+      <EditProfileModal
+        open={editOpen}
+        profile={profile}
+        allProfiles={family.profiles}
+        familySalt={family.id}
+        theme={profile.settings.theme}
+        onClose={() => setEditOpen(false)}
+        onSave={(updates) => {
+          onUpdateProfile(profile.id, (p) => updateChildProfileDetails(p, updates, family.id));
+          showNote(`Updated ${updates.name}'s profile`, 'good');
+        }}
+      />
+
+      <ModalDialog
+        open={pinDialogOpen}
+        title="Set 4-digit Parent PIN"
+        onClose={() => setPinDialogOpen(false)}
+      >
+        <p style={{ color: 'var(--ink-secondary)' }}>
+          Adds a second check when entering Parent Mode by reversing {profile.name}'s picture key.
+        </p>
+        <form
+          className="field-group"
+          style={{ gap: 'var(--space-3)' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newPin.length !== 4) return;
+            patchSettings(
+              { parentPinHash: hashParentPin(newPin, family.id) },
+              'Parent PIN saved'
+            );
+            setPinDialogOpen(false);
+            setNewPin('');
+          }}
+        >
+          <label htmlFor="new-parent-pin" style={{ fontWeight: 500 }}>
+            4-digit PIN
+          </label>
+          <input
+            id="new-parent-pin"
+            type="password"
+            autoComplete="new-password"
+            inputMode="numeric"
+            pattern="[0-9]{4}"
+            maxLength={4}
+            value={newPin}
+            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            placeholder="••••"
+            data-autofocus=""
+            required
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
+            <button type="button" className="btn-quiet" onClick={() => setPinDialogOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={newPin.length !== 4}>
+              Save PIN
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
 
       <ParentalGate
         open={gateAction !== null}

@@ -31,10 +31,10 @@ EXPORT_PATH="${BUILD_DIR}/export"
 EXPORT_PLIST="${BUILD_DIR}/ExportOptions.plist"
 WEBDIST_DIR="${IOS_ROOT}/Resources/WebDist"
 
-echo "=== 0. Building offline relative-path web bundle ==="
+echo "=== 0. Typechecking and building offline iOS web bundle ==="
 rm -rf "${WEBDIST_DIR}"
 mkdir -p "${WEBDIST_DIR}"
-(cd "${REPO_ROOT}" && npx vite build --base=./ --outDir="${WEBDIST_DIR}" --emptyOutDir)
+(cd "${REPO_ROOT}" && npm run typecheck && LEARNFUN_IOS_BUNDLE=1 npx vite build --base=./ --outDir="${WEBDIST_DIR}" --emptyOutDir)
 
 echo "=== 1. Generating AppIcon + Xcode project ==="
 swift "${IOS_ROOT}/scripts/generate_icons.swift" "${IOS_ROOT}/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"

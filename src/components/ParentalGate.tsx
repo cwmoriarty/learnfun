@@ -1,24 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ModalDialog } from './ModalDialog';
 
-const NUMBER_WORDS = [
-  'zero',
-  'one',
-  'two',
-  'three',
-  'four',
-  'five',
-  'six',
-  'seven',
-  'eight',
-  'nine',
-  'ten',
-  'eleven',
-  'twelve',
+const TENS_AND_TEENS = [
   'thirteen',
   'fourteen',
-  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+  'twenty-three',
+  'twenty-four',
 ];
+const TENS_VALUES = [13, 14, 16, 17, 18, 19, 23, 24];
+
+const SMALL_WORDS = ['four', 'six', 'seven', 'eight', 'nine'];
+const SMALL_VALUES = [4, 6, 7, 8, 9];
 
 interface ParentalGateProps {
   open: boolean;
@@ -29,21 +25,28 @@ interface ParentalGateProps {
 
 /**
  * Apple App Store Kids Category–compliant randomized parental gate.
- * Uses spelled-out words + arithmetic so young children cannot bypass it by tapping.
+ * Uses spelled-out multi-digit arithmetic suited to adult entry even with bright 7–10yo players.
  */
 export function ParentalGate({ open, purpose, onPass, onCancel }: ParentalGateProps) {
   const [attemptSeed, setAttemptSeed] = useState(() => Math.floor(Math.random() * 10000));
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (open) {
+      setAnswer('');
+      setError('');
+      setAttemptSeed((s) => s + 19);
+    }
+  }, [open]);
+
   const challenge = useMemo(() => {
-    const a = 6 + (attemptSeed % 7); // 6..12
-    const b = 3 + (Math.floor(attemptSeed / 7) % 6); // 3..8
-    const useTimes = attemptSeed % 2 === 0;
-    const expected = useTimes ? a * b : a + b + 4;
-    const prompt = useTimes
-      ? `What is ${NUMBER_WORDS[a]} times ${NUMBER_WORDS[b]}?`
-      : `What is ${NUMBER_WORDS[a]} plus ${NUMBER_WORDS[b]} plus four?`;
+    const aIdx = attemptSeed % TENS_VALUES.length;
+    const bIdx = Math.floor(attemptSeed / TENS_VALUES.length) % SMALL_VALUES.length;
+    const a = TENS_VALUES[aIdx];
+    const b = SMALL_VALUES[bIdx];
+    const expected = a * b;
+    const prompt = `What is ${TENS_AND_TEENS[aIdx]} times ${SMALL_WORDS[bIdx]}?`;
     return { prompt, expected };
   }, [attemptSeed]);
 
@@ -78,7 +81,7 @@ export function ParentalGate({ open, purpose, onPass, onCancel }: ParentalGatePr
             setError('');
           }}
           placeholder="Enter number"
-          autoFocus
+          data-autofocus=""
           required
         />
         {error ? (

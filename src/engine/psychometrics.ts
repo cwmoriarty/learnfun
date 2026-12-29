@@ -39,6 +39,23 @@ export interface FatigueBucket {
   rapidGuessPct: number;
 }
 
+export interface SessionTrendPoint {
+  sessionId: string;
+  label: string;
+  trials: number;
+  accuracyPct: number;
+  guessingPct: number;
+}
+
+export interface ClinicalTaskMetrics {
+  corsiForwardMax: number | null;
+  corsiBackwardMax: number | null;
+  sieglerHighestStage: string | null;
+  towerMedianPlanMs: number | null;
+  flankerInterferenceMs: number | null;
+  mastermindConsistencyPct: number | null;
+}
+
 export interface NextStepRecommendation {
   category: 'in_app' | 'offline_play' | 'specialist';
   title: string;
@@ -61,6 +78,8 @@ export interface ParentAnalyticsReport {
   expectedForAge: number;
   domains: DomainSummary[];
   fatigueBuckets: FatigueBucket[];
+  sessionTrend: SessionTrendPoint[];
+  clinicalMetrics: ClinicalTaskMetrics;
   recommendedSunsetMinutes: number;
   flags: ScreeningFlag[];
   recommendations: NextStepRecommendation[];
@@ -83,6 +102,13 @@ function coeffOfVariation(values: number[]): number {
   return Math.sqrt(variance) / mean;
 }
 
+const SIEGLER_ORDER: Record<string, { rank: number; label: string }> = {
+  rule_1_weight: { rank: 1, label: 'Rule I (Weight)' },
+  rule_2_distance: { rank: 2, label: 'Rule II (Distance)' },
+  rule_3_conflict: { rank: 3, label: 'Rule III (Conflict)' },
+  rule_4_torque: { rank: 4, label: 'Rule IV (Torque)' },
+};
+
 export function analyzeChildProfile(
   profile: ChildProfile,
   allTrials: TrialRecord[]
@@ -98,9 +124,10 @@ export function analyzeChildProfile(
   const totalTrials = trials.length;
   const guessingRatePct =
     totalTrials > 0 ? Math.round(((rapid.length + lucky.length) / totalTrials) * 100) : 0;
+  const effortful = [...deliberate, ...uncertain];
   const deliberateAccuracyPct =
-    deliberate.length > 0
-      ? Math.round((deliberate.filter((t) => t.correct).length / deliberate.length) * 100)
+    effortful.length > 0
+      ? Math.round((effortful.filter((t) => t.correct).length / effortful.length) * 100)
       : 0;
 
   const domains: DomainSummary[] = ALL_DOMAINS.map((domain) => {
@@ -124,17 +151,92 @@ export function analyzeChildProfile(
 
   const getRating = (d: CognitiveDomain) => Math.round(profile.domainSkills[d].rating);
   const gaiScore = Math.round(
-    (getRating('fluid_reasoning') * 0.45 +
+    getRating('fluid_reasoning') * 0.45 +
       getRating('visuospatial') * 0.35 +
-      getRating('executive_planning') * 0.2)
+      getRating('executive_planning') * 0.2
   );
   const cpiScore = Math.round(
-    (getRating('working_memory') * 0.35 +
+    getRating('working_memory') * 0.35 +
       getRating('inhibitory_control') * 0.25 +
       getRating('cognitive_flexibility') * 0.2 +
-      getRating('processing_speed') * 0.2)
+      getRating('processing_speed') * 0.2
   );
   const gaiCpiGap = gaiScore - cpiScore;
+
+  // Extract fine-grained clinical metrics from game trial.meta payloads
+  const corsiSolved = trials.filter((t) => t.gameId === 'corsi' && t.correct);
+  const fwdSpans = corsiSolved
+    .filter((t) => t.meta?.backward === false && typeof t.meta?.span === 'number')
+    .map((t) => t.meta!.span as number);
+  const bwdSpans = corsiSolved
+    .filter((t) => t.meta?.backward === true && typeof t.meta?.span === 'number')
+    .map((t) => t.meta!.span as number);
+
+  let bestSieglerRank = 0;
+  let sieglerHighestStage: string | null = null;
+  for (const t of trials) {
+    if (t.gameId === 'balance' && t.correct && typeof t.meta?.sieglerStage === 'string') {
+      const info = SIEGLER_ORDER[t.meta.sieglerStage];
+      if (info && info.rank > bestSieglerRank) {
+        bestSieglerRank = info.rank;
+        sieglerHighestStage = info.label;
+      }
+    }
+  }
+
+  const towerTrials = trials.filter((t) => t.gameId === 'tower');
+  const towerMedianPlanMs =
+    towerTrials.length > 0 ? median(towerTrials.map((t) => t.firstMoveMs)) : null;
+
+  const flankerCosts = trials
+    .filter((t) => t.gameId === 'flanker' && typeof t.meta?.interferenceCostMs === 'number')
+    .map((t) => t.meta!.interferenceCostMs as number);
+  const flankerInterferenceMs = flankerCosts.length > 0 ? median(flankerCosts) : null;
+
+  const mastermindTrials = trials.filter(
+    (t) => t.gameId === 'mastermind' && typeof t.meta?.rowsUsed === 'number'
+  );
+  let mastermindConsistencyPct: number | null = null;
+  if (mastermindTrials.length > 0) {
+    const pcts = mastermindTrials.map((t) => {
+      if (typeof t.meta?.consistencyPct === 'number') return t.meta.consistencyPct;
+      const rows = Math.max(1, Number(t.meta?.rowsUsed ?? 1));
+      const inc = Number(t.meta?.inconsistentGuesses ?? 0);
+      return Math.round(((rows - inc) / rows) * 100);
+    });
+    mastermindConsistencyPct = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length);
+  }
+
+  const clinicalMetrics: ClinicalTaskMetrics = {
+    corsiForwardMax: fwdSpans.length > 0 ? Math.max(...fwdSpans) : null,
+    corsiBackwardMax: bwdSpans.length > 0 ? Math.max(...bwdSpans) : null,
+    sieglerHighestStage,
+    towerMedianPlanMs,
+    flankerInterferenceMs,
+    mastermindConsistencyPct,
+  };
+
+  // Session trend across last 10 sessions (chronological)
+  const sessionMap = new Map<string, TrialRecord[]>();
+  for (const t of trials) {
+    const list = sessionMap.get(t.sessionId) ?? [];
+    list.push(t);
+    sessionMap.set(t.sessionId, list);
+  }
+  const sessionTrend: SessionTrendPoint[] = Array.from(sessionMap.entries())
+    .sort((a, b) => (a[1][0]?.timestamp ?? 0) - (b[1][0]?.timestamp ?? 0))
+    .slice(-10)
+    .map(([sid, list], idx) => {
+      const guesses = list.filter((t) => t.guessClass === 'rapid_guess' || t.guessClass === 'lucky_fast').length;
+      const correct = list.filter((t) => t.correct).length;
+      return {
+        sessionId: sid,
+        label: `S${idx + 1}`,
+        trials: list.length,
+        accuracyPct: Math.round((correct / list.length) * 100),
+        guessingPct: Math.round((guesses / list.length) * 100),
+      };
+    });
 
   // Session fatigue curve by minute buckets
   const bucketDefs = [
@@ -168,7 +270,6 @@ export function analyzeChildProfile(
   const flags: ScreeningFlag[] = [];
   const confidenceOf = (n: number): 'early' | 'established' => (n >= 12 ? 'established' : 'early');
 
-  // 1. Standout Fluid Reasoning / Spatial Strengths
   const fluidSummary = domains.find((d) => d.domain === 'fluid_reasoning')!;
   const spatialSummary = domains.find((d) => d.domain === 'visuospatial')!;
   if (fluidSummary.trials >= 4 && fluidSummary.deltaFromAge >= 12) {
@@ -196,7 +297,7 @@ export function analyzeChildProfile(
     });
   }
 
-  // 2. Classic 2e Asynchronous Split (GAI > CPI)
+  // Classic 2e Asynchronous Split (GAI > CPI)
   const gaiTrials =
     fluidSummary.trials +
     spatialSummary.trials +
@@ -221,7 +322,7 @@ export function analyzeChildProfile(
     });
   }
 
-  // 3. Elevated Rapid Guessing
+  // Elevated Rapid Guessing
   if (totalTrials >= 6 && guessingRatePct >= 22) {
     flags.push({
       id: 'guessing_elevated',
@@ -236,32 +337,34 @@ export function analyzeChildProfile(
     });
   }
 
-  // 4. Impulsive Planning / Commission Errors
-  const towerTrials = trials.filter((t) => t.gameId === 'tower');
+  // Impulsive Planning / Commission Errors (accurate trigger-matched observation copy!)
   const inhibitionTrials = trials.filter((t) => t.gameId === 'inhibition' || t.gameId === 'flanker');
   const commissions = inhibitionTrials.filter((t) => t.errorType === 'commission').length;
-  const avgTowerPlanMs = median(towerTrials.map((t) => t.firstMoveMs));
-  if (
-    (towerTrials.length >= 3 && avgTowerPlanMs > 0 && avgTowerPlanMs < 1300) ||
-    (inhibitionTrials.length >= 4 && commissions / inhibitionTrials.length >= 0.3)
-  ) {
+  const avgTowerPlanMs = towerMedianPlanMs ?? 0;
+  const towerFastTrigger = towerTrials.length >= 3 && avgTowerPlanMs > 0 && avgTowerPlanMs < 1300;
+  const commissionTrigger = inhibitionTrials.length >= 4 && commissions / inhibitionTrials.length >= 0.3;
+
+  if (towerFastTrigger || commissionTrigger) {
+    const observation =
+      towerFastTrigger && commissionTrigger
+        ? `Median first-move planning time on Bead Towers is ${(avgTowerPlanMs / 1000).toFixed(1)}s alongside ${commissions} impulse commission error(s) in attention rounds.`
+        : towerFastTrigger
+          ? `Median first-move planning time on Bead Towers is ${(avgTowerPlanMs / 1000).toFixed(1)}s across ${towerTrials.length} rounds.`
+          : `${commissions} impulse-control commission error(s) observed across ${inhibitionTrials.length} attention rounds.`;
     flags.push({
       id: 'impulsivity_signal',
       kind: 'watch',
       confidence: confidenceOf(towerTrials.length + inhibitionTrials.length),
       title: 'Fast first moves & impulse-control slips',
-      observation:
-        towerTrials.length >= 3
-          ? `Median first-move planning time on Tower of London is ${(avgTowerPlanMs / 1000).toFixed(1)}s with ${commissions} impulse commission error(s).`
-          : `${commissions} impulse-control commission error(s) observed across ${inhibitionTrials.length} attention trials.`,
+      observation,
       meaning:
-        'Jumping into multi-step puzzles before scanning can reflect emerging executive planning or ADHD-related impulsivity rather than a reasoning deficit. Practice a quiet "look first, touch second" habit.',
+        'Jumping into multi-step puzzles before scanning can reflect emerging executive planning or impulse-control load rather than a reasoning gap. Practice a quiet "look first, touch second" habit.',
       suggestedActionLabel: 'Prioritize attention & impulse games',
       suggestedPatch: { domainFocus: 'support_attention' },
     });
   }
 
-  // 5. Cognitive Rigidity / Perseveration (DCCS / WCST)
+  // Cognitive Rigidity / Perseveration (DCCS / WCST)
   const cardSortTrials = trials.filter((t) => t.gameId === 'cardsort');
   const perseverations = cardSortTrials.filter((t) => t.errorType === 'perseverative').length;
   if (cardSortTrials.length >= 4 && perseverations >= 2) {
@@ -270,7 +373,7 @@ export function analyzeChildProfile(
       kind: 'watch',
       confidence: confidenceOf(cardSortTrials.length),
       title: 'Rule-switching friction (perseveration)',
-      observation: `${perseverations} perseverative rule-sticking error(s) across ${cardSortTrials.length} Card Sort rounds.`,
+      observation: `${perseverations} perseverative rule-sticking error(s) across ${cardSortTrials.length} Match Cards rounds.`,
       meaning:
         'Staying with a previously working rule after the pattern changes points to cognitive flexibility load. Gentle set-shifting practice helps children notice rule changes without frustration.',
       suggestedActionLabel: 'Prioritize flexibility games',
@@ -278,7 +381,7 @@ export function analyzeChildProfile(
     });
   }
 
-  // 6. Working Memory Lag
+  // Working Memory Lag
   const wmSummary = domains.find((d) => d.domain === 'working_memory')!;
   if (wmSummary.trials >= 4 && wmSummary.deltaFromAge <= -10) {
     flags.push({
@@ -286,7 +389,7 @@ export function analyzeChildProfile(
       kind: 'watch',
       confidence: confidenceOf(wmSummary.trials),
       title: 'Working memory load below age baseline',
-      observation: `Corsi visuospatial span sits ${Math.abs(wmSummary.deltaFromAge)} points below the age-${profile.age} reference (${wmSummary.accuracyPct}% accuracy).`,
+      observation: `Memory Blocks span sits ${Math.abs(wmSummary.deltaFromAge)} points below the age-${profile.age} reference (${wmSummary.accuracyPct}% accuracy).`,
       meaning:
         'Working memory holds steps in mind during multi-step math or directions. Breaking tasks into short visual steps and playing low-pressure span games supports real-world carryover.',
       suggestedActionLabel: 'Enable calm voice cues',
@@ -294,7 +397,7 @@ export function analyzeChildProfile(
     });
   }
 
-  // 7. High Response-Time Variability (Inattention Drift)
+  // High Response-Time Variability (Inattention Drift)
   const rtCV = coeffOfVariation(deliberate.map((t) => t.rtMs));
   const omissions = inhibitionTrials.filter((t) => t.errorType === 'omission').length;
   if (deliberate.length >= 10 && (rtCV > 0.72 || omissions >= 3)) {
@@ -306,12 +409,12 @@ export function analyzeChildProfile(
       observation: `Response-time variability (CV ${rtCV.toFixed(2)}) with ${omissions} missed-target omission(s).`,
       meaning:
         'Large swings between fast and slow trials often reflect momentary attention drift or mental fatigue. Shorter sets with free-play breaks between rounds help sustain steady flow.',
-      suggestedActionLabel: 'Set 15 min Digital Sunset',
+      suggestedActionLabel: 'Set 15 min wind-down',
       suggestedPatch: { sunsetMinutes: 15 },
     });
   }
 
-  // 8. Visual-Motor / Scanning Lag vs Reasoning
+  // Visual-Motor / Scanning Lag vs Reasoning
   const speedSummary = domains.find((d) => d.domain === 'processing_speed')!;
   if (
     speedSummary.trials >= 3 &&
@@ -348,7 +451,7 @@ export function analyzeChildProfile(
       category: 'offline_play',
       title: 'Feed high-ceiling visual & deductive play offline',
       detail:
-        'Classic hands-on matches: SET, Rush Hour, Katamino, Blokus, Mastermind, Qwirkle, and Montessori Constructive Triangles. Focus on asking "How did you figure that out?" rather than praising speed.',
+        'Classic hands-on matches: SET, Rush Hour, Katamino, Blokus, Mastermind, Qwirkle, and Montessori Constructive Triangles. Ask "How did you figure that out?" rather than praising speed.',
     });
   } else {
     recommendations.push({
@@ -364,7 +467,7 @@ export function analyzeChildProfile(
       category: 'offline_play',
       title: 'Practice a calm "Pause, Look, Touch" rhythm',
       detail:
-        'Before touching a piece in board games or Tower puzzles, invite your child to trace their first two moves with their eyes only. Celebrate thoughtful pauses even when a hypothesis is wrong.',
+        'Before touching a piece in board games or Tower puzzles, invite your child to trace their first two moves with their eyes only. Praise thoughtful pauses even when a guess is wrong.',
     });
   }
 
@@ -373,7 +476,7 @@ export function analyzeChildProfile(
       category: 'specialist',
       title: 'Share objective patterns with a specialist or school team',
       detail:
-        'If these asynchronous patterns persist across 3+ weeks and show up at home or school (homework fatigue, skipping steps, big reactions to minor mistakes), export the Specialist Summary below to share with a pediatric neuropsychologist, occupational therapist, or 504/IEP team.',
+        'If these asynchronous patterns persist across 3+ weeks and show up at home or school, export the Specialist Summary below to share with a pediatric neuropsychologist, occupational therapist, or 504/IEP team.',
     });
   } else {
     recommendations.push({
@@ -398,6 +501,8 @@ export function analyzeChildProfile(
     expectedForAge: expected,
     domains,
     fatigueBuckets,
+    sessionTrend,
+    clinicalMetrics,
     recommendedSunsetMinutes,
     flags,
     recommendations,
@@ -408,6 +513,21 @@ export function formatClinicianSummaryText(
   profile: ChildProfile,
   report: ParentAnalyticsReport
 ): string {
+  const cm = report.clinicalMetrics;
+  const taskDetails: string[] = [];
+  if (cm.corsiForwardMax !== null) taskDetails.push(`- Corsi Forward max span: ${cm.corsiForwardMax}`);
+  if (cm.corsiBackwardMax !== null) taskDetails.push(`- Corsi Backward max span: ${cm.corsiBackwardMax}`);
+  if (cm.sieglerHighestStage) taskDetails.push(`- Siegler Balance Scale highest stage: ${cm.sieglerHighestStage}`);
+  if (cm.towerMedianPlanMs !== null) {
+    taskDetails.push(`- Tower of London median first-move planning time: ${(cm.towerMedianPlanMs / 1000).toFixed(1)}s`);
+  }
+  if (cm.flankerInterferenceMs !== null) {
+    taskDetails.push(`- Flanker incongruent interference cost: ${cm.flankerInterferenceMs >= 0 ? '+' : ''}${cm.flankerInterferenceMs}ms`);
+  }
+  if (cm.mastermindConsistencyPct !== null) {
+    taskDetails.push(`- Mastermind logical consistency: ${cm.mastermindConsistencyPct}%`);
+  }
+
   const lines = [
     `LEARNFUN SUMMARY`,
     `Generated: ${new Date().toLocaleDateString()}`,
@@ -420,6 +540,7 @@ export function formatClinicianSummaryText(
     `- Reasoning & Spatial proxy (GAI-aligned): ${report.gaiScore} (Age-${profile.age} baseline: ${report.expectedForAge})`,
     `- Working Memory, Flexibility & Speed proxy (CPI-aligned): ${report.cpiScore}`,
     `- Asynchronous Gap (Reasoning - Proficiency): ${report.gaiCpiGap >= 0 ? '+' : ''}${report.gaiCpiGap}`,
+    ...(taskDetails.length > 0 ? [``, `TASK-SPECIFIC METRICS`, ...taskDetails] : []),
     ``,
     `DOMAIN BREAKDOWN`,
     ...report.domains.map(
@@ -429,7 +550,9 @@ export function formatClinicianSummaryText(
     ``,
     `OBSERVED PATTERNS & FLAGS`,
     ...(report.flags.length > 0
-      ? report.flags.map((f) => `- [${f.kind.toUpperCase()} / ${f.confidence}] ${f.title}: ${f.observation} ${f.meaning}`)
+      ? report.flags.map(
+          (f) => `- [${f.kind.toUpperCase()} / ${f.confidence}] ${f.title}: ${f.observation} ${f.meaning}`
+        )
       : ['- No atypical discrepancy or elevated guessing flags yet (or still gathering baseline).']),
     ``,
     `NEXT STEPS`,

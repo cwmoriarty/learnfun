@@ -1,0 +1,8 @@
+# learnfun
+
+> Calm thinking puzzles and open-ended play for children ages 4 to 10 on iPad, iPhone, and the web.
+
+## Pages
+- [Home](https://learnfun.cwmoriarty.com/): Picture sign-in, 12 classical cognitive games, 3 open free-play toys, and Parent Mode.
+- [Privacy Policy](https://learnfun.cwmoriarty.com/privacy/): COPPA-compliant zero-tracking privacy policy.
+- [Support](https://learnfun.cwmoriarty.com/support/): Parent guide, picture sign-in help, and contact info.

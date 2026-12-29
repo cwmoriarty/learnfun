@@ -32,23 +32,38 @@ export function generateTrailsPuzzle(difficulty: number, seed: number): TrailsPu
         ? Math.min(12, 6 + (difficulty - 3) * 2) // 8..12 even
         : Math.min(14, 10 + (difficulty - 7) * 2); // 10..14 even
 
-  // Place nodes on a jittered non-overlapping 4x3 or 5x3 grid for guaranteed touch spacing
-  const cols = count <= 9 ? 4 : 5;
-  const rows = 3;
-  const slots: { xPct: number; yPct: number }[] = [];
+  // Use a 4x3 grid for <=9 nodes and a roomy 4x4 grid for 10..14 nodes so every pair
+  // preserves >= 19% pairwise spacing (never overlapping on 375px iPhones!).
+  const cols = 4;
+  const rows = count <= 9 ? 3 : 4;
+  const baseSlots: { xPct: number; yPct: number }[] = [];
+
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const baseX = 12 + (c * 76) / Math.max(1, cols - 1);
-      const baseY = 18 + (r * 64) / Math.max(1, rows - 1);
-      const jx = (rng() - 0.5) * 7;
-      const jy = (rng() - 0.5) * 9;
-      slots.push({
+      const baseY = 13 + (r * 74) / Math.max(1, rows - 1);
+      const jx = (rng() - 0.5) * 4.5;
+      const jy = (rng() - 0.5) * 4.5;
+      baseSlots.push({
         xPct: Math.round(Math.max(10, Math.min(90, baseX + jx))),
-        yPct: Math.round(Math.max(14, Math.min(86, baseY + jy))),
+        yPct: Math.round(Math.max(11, Math.min(89, baseY + jy))),
       });
     }
   }
-  const pickedSlots = shuffleSeeded(rng, slots).slice(0, count);
+
+  // Verify minimum pairwise separation >= 18.5 units across selected slots
+  const shuffled = shuffleSeeded(rng, baseSlots);
+  const pickedSlots: { xPct: number; yPct: number }[] = [];
+  for (const s of shuffled) {
+    if (pickedSlots.length >= count) break;
+    const ok = pickedSlots.every((p) => Math.hypot(p.xPct - s.xPct, p.yPct - s.yPct) >= 18.5);
+    if (ok) pickedSlots.push(s);
+  }
+  // Fallback fill from remaining grid slots if jitter ever filtered one out
+  for (const s of shuffled) {
+    if (pickedSlots.length >= count) break;
+    if (!pickedSlots.includes(s)) pickedSlots.push(s);
+  }
 
   const nodes: TrailNode[] = [];
   for (let i = 0; i < count; i++) {
@@ -76,10 +91,10 @@ export function generateTrailsPuzzle(difficulty: number, seed: number): TrailsPu
 
   const prompt =
     mode === 'trails_a'
-      ? 'Tap in order: 1, 2, 3...'
+      ? 'Tap in order: 1 → 2 → 3 ...'
       : mode === 'trails_b_shapes'
-        ? 'Alternate shapes: Circle 1, Square 1, Circle 2, Square 2...'
-        : 'Alternate number and letter: 1, A, 2, B, 3, C...';
+        ? 'Switch shapes: ○ 1 → □ 1 → ○ 2 → □ 2 ...'
+        : 'Switch number & letter: ○ 1 → □ A → ○ 2 → □ B ...';
 
   return { mode, nodes, prompt };
 }

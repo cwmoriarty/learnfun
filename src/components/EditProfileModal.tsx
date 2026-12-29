@@ -1,0 +1,267 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ChildProfile, ThemeId } from '../types/models';
+import {
+  AVATAR_OPTIONS,
+  PASSWORD_LENGTH,
+  PASSWORD_PICTURES,
+  getBlockedFinalChoices,
+  validateNewSequence,
+} from '../engine/pictureAuth';
+import { ModalDialog } from './ModalDialog';
+import { PictureArt } from './Icons';
+import { soundEngine } from '../engine/audio';
+
+interface EditProfileModalProps {
+  open: boolean;
+  profile: ChildProfile | null;
+  allProfiles: ChildProfile[];
+  familySalt: string;
+  theme: ThemeId;
+  onSave: (updates: {
+    name: string;
+    avatarId: string;
+    age: number;
+    pictureSequence?: string[];
+  }) => void;
+  onClose: () => void;
+}
+
+export function EditProfileModal({
+  open,
+  profile,
+  allProfiles,
+  familySalt,
+  theme,
+  onSave,
+  onClose,
+}: EditProfileModalProps) {
+  const [name, setName] = useState('');
+  const [avatarId, setAvatarId] = useState('fox');
+  const [age, setAge] = useState(6);
+  const [changingKey, setChangingKey] = useState(false);
+  const [sequence, setSequence] = useState<string[]>([]);
+  const [hint, setHint] = useState('');
+
+  useEffect(() => {
+    if (open && profile) {
+      setName(profile.name);
+      setAvatarId(profile.avatarId);
+      setAge(profile.age);
+      setChangingKey(false);
+      setSequence([]);
+      setHint('');
+    }
+  }, [open, profile]);
+
+  const blockedFinal = useMemo(
+    () =>
+      profile
+        ? getBlockedFinalChoices(sequence, allProfiles, familySalt, profile.id)
+        : new Set<string>(),
+    [sequence, allProfiles, familySalt, profile]
+  );
+
+  const keyValidation = useMemo(() => {
+    if (!changingKey || !profile) return { valid: true as const };
+    return validateNewSequence(sequence, allProfiles, familySalt, profile.id);
+  }, [changingKey, sequence, allProfiles, familySalt, profile]);
+
+  if (!profile) return null;
+
+  const canSave = name.trim().length > 0 && (!changingKey || keyValidation.valid);
+
+  const handlePickPicture = (picId: string) => {
+    if (sequence.length >= PASSWORD_LENGTH) return;
+    if (sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(picId)) {
+      soundEngine.playNeutralTryAgain();
+      setHint('Pick a different ending picture so backwards opens Parent Mode without matching.');
+      return;
+    }
+    soundEngine.playStep(sequence.length);
+    setSequence((prev) => [...prev, picId]);
+    setHint('');
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      title={`Edit ${profile.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn-quiet" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!canSave}
+            onClick={() => {
+              soundEngine.playSuccess();
+              onSave({
+                name: name.trim(),
+                avatarId,
+                age,
+                pictureSequence: changingKey ? sequence : undefined,
+              });
+              onClose();
+            }}
+          >
+            Save changes
+          </button>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <div className="field-group">
+          <label htmlFor="edit-child-name" style={{ fontWeight: 500 }}>
+            Name
+          </label>
+          <input
+            id="edit-child-name"
+            type="text"
+            maxLength={32}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            data-autofocus=""
+          />
+        </div>
+
+        <div className="field-group">
+          <span style={{ fontWeight: 500 }}>Age</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }} role="group" aria-label="Child age">
+            {[4, 5, 6, 7, 8, 9, 10].map((a) => (
+              <button
+                key={a}
+                type="button"
+                aria-pressed={age === a}
+                className={age === a ? 'btn-primary' : ''}
+                style={{ minInlineSize: 48 }}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setAge(a);
+                }}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="field-group">
+          <span style={{ fontWeight: 500 }}>Avatar</span>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: 'var(--space-2)',
+            }}
+            role="group"
+            aria-label="Choose avatar"
+          >
+            {AVATAR_OPTIONS.map((av) => (
+              <button
+                key={av.id}
+                type="button"
+                aria-pressed={avatarId === av.id}
+                className={avatarId === av.id ? 'picture-tile selected' : 'picture-tile'}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setAvatarId(av.id);
+                }}
+              >
+                <PictureArt id={av.id} theme={theme} size={36} />
+                <span className="picture-tile-label">{av.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ borderTop: 'var(--border-width) solid var(--border)', paddingTop: 'var(--space-3)' }}>
+          {!changingKey ? (
+            <button
+              type="button"
+              className="btn-soft"
+              onClick={() => {
+                soundEngine.playTap();
+                setChangingKey(true);
+                setSequence([]);
+                setHint('');
+              }}
+            >
+              Reset picture key
+            </button>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.92rem' }}>New 4-picture key</strong>
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  onClick={() => {
+                    setChangingKey(false);
+                    setSequence([]);
+                    setHint('');
+                  }}
+                >
+                  Keep current
+                </button>
+              </div>
+
+              <div className="lock-slots" aria-label="New picture sequence">
+                {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
+                  const picId = sequence[idx];
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={`lock-slot ${picId ? 'filled' : ''}`}
+                      disabled={!picId}
+                      onClick={() => setSequence((prev) => prev.slice(0, idx))}
+                      aria-label={picId ? `Clear slot ${idx + 1}` : `Empty slot ${idx + 1}`}
+                      style={{ padding: 0 }}
+                    >
+                      {picId ? (
+                        <PictureArt id={picId} theme={theme} size={38} />
+                      ) : (
+                        <span className="tabular" style={{ color: 'var(--ink-muted)' }}>
+                          {idx + 1}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {hint && (
+                <p role="status" style={{ fontSize: '0.86rem', color: 'var(--warn)', textAlign: 'center' }}>
+                  {hint}
+                </p>
+              )}
+
+              <div className="picture-grid" role="group" aria-label="Picture key choices">
+                {PASSWORD_PICTURES.map((pic) => {
+                  const isBlocked =
+                    sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(pic.id);
+                  return (
+                    <button
+                      key={pic.id}
+                      type="button"
+                      className="picture-tile"
+                      disabled={sequence.length >= PASSWORD_LENGTH || isBlocked}
+                      onClick={() => handlePickPicture(pic.id)}
+                      aria-label={pic.label}
+                    >
+                      <PictureArt id={pic.id} theme={theme} size={32} />
+                      <span className="picture-tile-label">{pic.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}

@@ -2,17 +2,24 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const isIosBundle = process.env.LEARNFUN_IOS_BUNDLE === '1';
+
 export default defineConfig({
   plugins: [
     react(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
-      manifest: false,
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-      },
-    }),
+    ...(isIosBundle
+      ? []
+      : [
+          VitePWA({
+            registerType: 'autoUpdate',
+            includeAssets: ['icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'],
+            manifest: false,
+            workbox: {
+              globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+              navigateFallbackDenylist: [/^\/privacy/, /^\/support/, /^\/robots\.txt$/, /^\/sitemap\.xml$/, /^\/llms\.txt$/],
+            },
+          }),
+        ]),
   ],
   build: {
     target: 'es2022',

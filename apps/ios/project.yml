@@ -39,6 +39,5 @@ targets:
         DEVELOPMENT_TEAM: H6PKD5RFCR
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
-      - sdk: StoreKit.framework
       - sdk: WebKit.framework
     scheme: {}

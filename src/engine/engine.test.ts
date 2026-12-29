@@ -7,13 +7,23 @@ import {
   validateNewSequence,
 } from './pictureAuth';
 import {
+  GAME_PRIMARY_DOMAIN,
   buildFlowWave,
   classifyResponseEffort,
   createInitialDomainSkills,
   updateDomainSkill,
 } from './adaptive';
 import { analyzeChildProfile, formatClinicianSummaryText } from './psychometrics';
-import { createChildProfile } from './storage';
+import {
+  capTrialsFairly,
+  createChildProfile,
+  createInitialFamilySpace,
+  exportFamilyJson,
+  hashParentPin,
+  importFamilyJson,
+  updateChildProfileDetails,
+  verifyParentPin,
+} from './storage';
 import type { TrialRecord } from '../types/models';
 
 describe('Picture Password Auth (non-palindromic & collision-safe)', () => {
@@ -56,13 +66,44 @@ describe('Picture Password Auth (non-palindromic & collision-safe)', () => {
     expect(rev.kind).toBe('parent');
     if (rev.kind === 'parent') expect(rev.profile.name).toBe('Milo');
 
-    // Sibling cannot register either forward OR reverse of Milo's sequence
     expect(validateNewSequence(seq, [child], salt).reason).toBe('collision');
     expect(validateNewSequence([...seq].reverse(), [child], salt).reason).toBe('collision');
 
-    // Blocked final choices prevents sibling from accidentally hitting Milo's reverse
     const blocked = getBlockedFinalChoices(['star', 'boat', 'leaf'], [child], salt);
     expect(blocked.has('fox')).toBe(true);
+  });
+
+  it('edits child profile details and resets picture key while preserving history and hashes', () => {
+    const child = createChildProfile({
+      name: 'Milo',
+      avatarId: 'fox',
+      age: 5,
+      pictureSequence: ['fox', 'leaf', 'boat', 'star'],
+      familySalt: salt,
+    });
+    child.marbleCount = 14;
+    child.wonderShelfIds = ['top', 'abacus'];
+
+    const updated = updateChildProfileDetails(
+      child,
+      { name: 'Milo B', age: 6, avatarId: 'owl', pictureSequence: ['owl', 'sun', 'kite', 'moon'] },
+      salt
+    );
+    expect(updated.name).toBe('Milo B');
+    expect(updated.age).toBe(6);
+    expect(updated.marbleCount).toBe(14);
+    expect(updated.wonderShelfIds).toEqual(['top', 'abacus']);
+    expect(authenticatePictureSequence(['owl', 'sun', 'kite', 'moon'], [updated], salt).kind).toBe('child');
+    expect(authenticatePictureSequence(['moon', 'kite', 'sun', 'owl'], [updated], salt).kind).toBe('parent');
+    expect(authenticatePictureSequence(['fox', 'leaf', 'boat', 'star'], [updated], salt).kind).toBe('none');
+  });
+
+  it('hashes and verifies 4-digit Parent PINs securely', () => {
+    const hash = hashParentPin('4829', salt);
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(verifyParentPin('4829', hash, salt)).toBe(true);
+    expect(verifyParentPin('4828', hash, salt)).toBe(false);
+    expect(verifyParentPin('0000', undefined, salt)).toBe(true);
   });
 });
 
@@ -83,7 +124,19 @@ describe('Adaptive 85% Engine & Guessing Detection', () => {
     expect(afterRapid.trials).toBe(0);
   });
 
-  it('builds a 6-step Flow Wave with easy warm-up, mid-round anchor, and 6 distinct games', () => {
+  it('caps warmup/anchor easy wins so below-tier items do not inflate skill rating', () => {
+    const skill = {
+      rating: 60,
+      trials: 5,
+      recentOutcomes: [1, 1, 1, 1, 1],
+      missStreak: 0,
+      winStreak: 3,
+    };
+    const afterEasy = updateDomainSkill(skill, 4, true, 'deliberate', 0); // tier 4 = current 6 - 2
+    expect(afterEasy.rating - skill.rating).toBeLessThanOrEqual(1.1);
+  });
+
+  it('builds a 6-step Flow Wave with 6 distinct games and exact matching domains', () => {
     const child = createChildProfile({
       name: 'Ada',
       avatarId: 'owl',
@@ -91,7 +144,7 @@ describe('Adaptive 85% Engine & Guessing Detection', () => {
       pictureSequence: ['owl', 'moon', 'kite', 'acorn'],
       familySalt: 'fam_wave',
     });
-    for (let seed = 0; seed < 20; seed++) {
+    for (let seed = 0; seed < 40; seed++) {
       const wave = buildFlowWave(child, seed);
       expect(wave).toHaveLength(6);
       expect(wave[0].waveSlot).toBe('warmup');
@@ -99,12 +152,92 @@ describe('Adaptive 85% Engine & Guessing Detection', () => {
       expect(wave[4].waveSlot).toBe('peak');
       expect(wave[5].waveSlot).toBe('close');
       expect(new Set(wave.map((s) => s.gameId)).size).toBe(6);
+      for (const step of wave) {
+        // Every step's domain matches the chosen game's true cognitive domain (or visuospatial for sliding)
+        const expectedDomain = GAME_PRIMARY_DOMAIN[step.gameId];
+        const validDomain =
+          step.domain === expectedDomain ||
+          (step.gameId === 'sliding' && step.domain === 'visuospatial');
+        expect(validDomain).toBe(true);
+      }
     }
   });
 });
 
-describe('2e Psychometric Screening & Flags', () => {
-  it('flags asynchronous 2e GAI vs CPI split and rapid guessing cleanly', () => {
+describe('Backup Import Validation & Fair Per-Sibling Trial Capping', () => {
+  it('round-trips a valid family backup and rejects malformed or colliding backups', () => {
+    const fam = createInitialFamilySpace();
+    const child = createChildProfile({
+      name: 'Leo',
+      avatarId: 'whale',
+      age: 8,
+      pictureSequence: ['whale', 'sun', 'train', 'acorn'],
+      familySalt: fam.id,
+    });
+    fam.profiles.push(child);
+
+    const exported = exportFamilyJson(fam);
+    const restored = importFamilyJson(exported);
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.family.profiles).toHaveLength(1);
+      expect(restored.family.profiles[0].name).toBe('Leo');
+    }
+
+    // Reject invalid JSON
+    expect(importFamilyJson('{bad json').ok).toBe(false);
+
+    // Reject palindrome picture key
+    const badPal = JSON.parse(exported);
+    badPal.profiles[0].pictureSequence = ['sun', 'leaf', 'leaf', 'sun'];
+    expect(importFamilyJson(JSON.stringify(badPal)).ok).toBe(false);
+
+    // Reject unknown picture ID
+    const badPic = JSON.parse(exported);
+    badPic.profiles[0].pictureSequence = ['unicorn', 'leaf', 'boat', 'star'];
+    expect(importFamilyJson(JSON.stringify(badPic)).ok).toBe(false);
+
+    // Reject reverse collision between two siblings
+    const badCollision = JSON.parse(exported);
+    badCollision.profiles.push({
+      ...badCollision.profiles[0],
+      id: 'child_sibling',
+      name: 'Sam',
+      pictureSequence: ['acorn', 'train', 'sun', 'whale'],
+    });
+    expect(importFamilyJson(JSON.stringify(badCollision)).ok).toBe(false);
+  });
+
+  it('caps trials fairly per child profile so an active sibling cannot evict another child', () => {
+    const makeTrial = (profileId: string, i: number): TrialRecord => ({
+      id: `${profileId}_${i}`,
+      profileId,
+      sessionId: 's1',
+      sessionMinute: 1,
+      gameId: 'matrices',
+      domain: 'fluid_reasoning',
+      difficulty: 3,
+      correct: true,
+      rtMs: 3000,
+      firstMoveMs: 3000,
+      attempts: 1,
+      hintsUsed: 0,
+      guessClass: 'deliberate',
+      errorType: 'none',
+      timestamp: i,
+    });
+    const trials: TrialRecord[] = [
+      ...Array.from({ length: 10 }, (_, i) => makeTrial('child_quiet', i)),
+      ...Array.from({ length: 200 }, (_, i) => makeTrial('child_active', i + 10)),
+    ];
+    const capped = capTrialsFairly(trials, 50, 100);
+    expect(capped.filter((t) => t.profileId === 'child_quiet')).toHaveLength(10);
+    expect(capped.filter((t) => t.profileId === 'child_active')).toHaveLength(50);
+  });
+});
+
+describe('2e Psychometric Screening, Clinical Metrics & Flags', () => {
+  it('flags asynchronous 2e GAI vs CPI split, extracts clinical task metrics, and formats summary', () => {
     const child = createChildProfile({
       name: 'Nora',
       avatarId: 'turtle',
@@ -112,7 +245,6 @@ describe('2e Psychometric Screening & Flags', () => {
       pictureSequence: ['turtle', 'sun', 'train', 'leaf'],
       familySalt: 'fam_psy',
     });
-    // High reasoning & spatial, lower working memory & flexibility
     child.domainSkills.fluid_reasoning.rating = 72;
     child.domainSkills.visuospatial.rating = 70;
     child.domainSkills.executive_planning.rating = 60;
@@ -126,9 +258,9 @@ describe('2e Psychometric Screening & Flags', () => {
       trials.push({
         id: `fr_${i}`,
         profileId: child.id,
-        sessionId: 's1',
+        sessionId: i < 2 ? 's1' : 's2',
         sessionMinute: i,
-        gameId: 'matrices',
+        gameId: 'balance',
         domain: 'fluid_reasoning',
         difficulty: 7,
         correct: true,
@@ -138,12 +270,13 @@ describe('2e Psychometric Screening & Flags', () => {
         hintsUsed: 0,
         guessClass: 'deliberate',
         errorType: 'none',
-        timestamp: Date.now(),
+        meta: { sieglerStage: 'rule_3_conflict' },
+        timestamp: 1000 + i * 100,
       });
       trials.push({
         id: `wm_${i}`,
         profileId: child.id,
-        sessionId: 's1',
+        sessionId: i < 2 ? 's1' : 's2',
         sessionMinute: i + 5,
         gameId: 'corsi',
         domain: 'working_memory',
@@ -155,7 +288,8 @@ describe('2e Psychometric Screening & Flags', () => {
         hintsUsed: 0,
         guessClass: i >= 3 ? 'rapid_guess' : 'deliberate',
         errorType: i >= 2 ? 'order_error' : 'none',
-        timestamp: Date.now(),
+        meta: { span: i === 0 ? 4 : 3, backward: i === 1 },
+        timestamp: 2000 + i * 100,
       });
     }
 
@@ -163,9 +297,14 @@ describe('2e Psychometric Screening & Flags', () => {
     expect(report.gaiCpiGap).toBeGreaterThanOrEqual(25);
     expect(report.flags.some((f) => f.id === 'split_2e')).toBe(true);
     expect(report.flags.some((f) => f.id === 'gift_fluid')).toBe(true);
+    expect(report.clinicalMetrics.corsiForwardMax).toBe(4);
+    expect(report.clinicalMetrics.corsiBackwardMax).toBe(3);
+    expect(report.clinicalMetrics.sieglerHighestStage).toBe('Rule III (Conflict)');
+    expect(report.sessionTrend).toHaveLength(2);
 
     const summary = formatClinicianSummaryText(child, report);
     expect(summary).toContain('Nora');
+    expect(summary).toContain('Corsi Forward max span: 4');
     expect(summary).toContain('Not a clinical diagnosis');
   });
 });

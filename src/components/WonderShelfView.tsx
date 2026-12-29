@@ -1,7 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WONDER_ITEMS } from '../engine/wonderShelf';
 import { WonderMiniatureArt, UiIcon } from './Icons';
 import { soundEngine } from '../engine/audio';
+
+const TOY_MOTION: Record<string, 'spin' | 'swing' | 'hop' | 'pulse'> = {
+  top: 'spin',
+  windmill: 'spin',
+  compass: 'spin',
+  kite_spool: 'spin',
+  pendulum: 'swing',
+  bell: 'swing',
+  chime_tube: 'swing',
+  wooden_bird: 'hop',
+  owl_doll: 'hop',
+  tangram_cat: 'hop',
+  boat_fold: 'hop',
+  train_stamp: 'hop',
+  abacus: 'pulse',
+  prisma: 'pulse',
+  kaleidoscope: 'pulse',
+  rings: 'pulse',
+  sundial: 'pulse',
+  tuning_fork: 'pulse',
+};
 
 interface WonderShelfViewProps {
   ownedIds: string[];
@@ -10,12 +31,23 @@ interface WonderShelfViewProps {
 
 export function WonderShelfView({ ownedIds, onBack }: WonderShelfViewProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
   const ownedSet = new Set(ownedIds);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handlePoke = (id: string, chimeHz: number) => {
     soundEngine.playTone(chimeHz, 0.34, 0.065);
     setActiveId(id);
-    window.setTimeout(() => setActiveId((cur) => (cur === id ? null : cur)), 500);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setActiveId((cur) => (cur === id ? null : cur));
+    }, 620);
   };
 
   return (
@@ -44,24 +76,27 @@ export function WonderShelfView({ ownedIds, onBack }: WonderShelfViewProps) {
         {WONDER_ITEMS.map((item) => {
           const owned = ownedSet.has(item.id);
           const animating = activeId === item.id;
+          const motion = TOY_MOTION[item.id] ?? 'pulse';
           return (
             <button
               key={item.id}
               type="button"
               disabled={!owned}
               onClick={() => handlePoke(item.id, item.chimeHz)}
+              aria-label={owned ? `${item.name}, ${item.material}. Tap to play.` : 'Toy waiting on shelf'}
               style={{
                 flexDirection: 'column',
                 padding: 'var(--space-4)',
                 minBlockSize: 148,
                 background: owned ? 'var(--surface-raised)' : 'var(--surface)',
                 opacity: owned ? 1 : 0.45,
-                transform: animating ? 'rotate(-5deg) scale(1.04)' : undefined,
               }}
             >
               {owned ? (
                 <>
-                  <WonderMiniatureArt id={item.id} size={62} />
+                  <div className={animating ? `toy-anim-${motion}` : undefined}>
+                    <WonderMiniatureArt id={item.id} size={62} />
+                  </div>
                   <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{item.name}</span>
                   <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{item.material}</span>
                 </>

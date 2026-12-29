@@ -6,10 +6,12 @@ import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
 let outPath = args.count > 1 ? args[1] : "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+let targetSize = args.count > 2 ? (Int(args[2]) ?? 1024) : 1024
 let outURL = URL(fileURLWithPath: outPath)
 try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-let size = 1024
+let size = max(64, targetSize)
+let scale = CGFloat(size) / 1024.0
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
 guard let ctx = CGContext(
     data: nil,
@@ -23,9 +25,11 @@ guard let ctx = CGContext(
     fatalError("Could not create CGContext")
 }
 
-// Warm Montessori linen background (opaque for App Store)
+ctx.scaleBy(x: scale, y: scale)
+
+// Warm Montessori linen background (opaque for App Store & iOS Home Screen)
 ctx.setFillColor(red: 0.961, green: 0.941, blue: 0.902, alpha: 1.0)
-ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
 
 func roundedRect(_ rect: CGRect, radius: CGFloat, fill: CGColor) {
     let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -34,7 +38,6 @@ func roundedRect(_ rect: CGRect, radius: CGFloat, fill: CGColor) {
     ctx.fillPath()
 }
 
-// Note: CoreGraphics origin is bottom-left
 let trayColor = CGColor(red: 0.788, green: 0.647, blue: 0.482, alpha: 1.0)
 let trayEdge = CGColor(red: 0.686, green: 0.541, blue: 0.376, alpha: 1.0)
 let greenPeg = CGColor(red: 0.176, green: 0.416, blue: 0.310, alpha: 1.0)
@@ -45,16 +48,13 @@ let bluePeg = CGColor(red: 0.204, green: 0.376, blue: 0.549, alpha: 1.0)
 let blueCap = CGColor(red: 0.353, green: 0.529, blue: 0.706, alpha: 1.0)
 let ink = CGColor(red: 0.165, green: 0.137, blue: 0.110, alpha: 1.0)
 
-// Soft shadow beneath wooden tray
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 36, color: CGColor(red: 0.165, green: 0.137, blue: 0.110, alpha: 0.18))
+ctx.setShadow(offset: CGSize(width: 0, height: -18 * scale), blur: 36 * scale, color: CGColor(red: 0.165, green: 0.137, blue: 0.110, alpha: 0.18))
 roundedRect(CGRect(x: 156, y: 186, width: 712, height: 144), radius: 44, fill: trayColor)
 ctx.restoreGState()
 
-// Lower bevel on tray
 roundedRect(CGRect(x: 156, y: 186, width: 712, height: 64), radius: 32, fill: trayEdge)
 
-// Pegs (green tall left, orange tallest middle, blue right)
 let pegs: [(x: CGFloat, h: CGFloat, body: CGColor, cap: CGColor, beadY: CGFloat)] = [
     (284, 460, greenPeg, greenCap, 510),
     (466, 560, orangePeg, orangeCap, 620),
@@ -73,10 +73,10 @@ for p in pegs {
 
 guard let image = ctx.makeImage(),
       let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-    fatalError("Failed to write AppIcon.png")
+    fatalError("Failed to write icon PNG")
 }
 CGImageDestinationAddImage(dest, image, nil)
 guard CGImageDestinationFinalize(dest) else {
-    fatalError("Failed to finalize AppIcon.png")
+    fatalError("Failed to finalize icon PNG")
 }
 print("Generated \(outPath) (\(size)x\(size))")

@@ -6,18 +6,19 @@ import { soundEngine } from '../../engine/audio';
 /** Classic irregular 9-block Corsi board coordinates (% x, % y) */
 const CORSI_BLOCKS = [
   { id: 0, x: 16, y: 18 },
-  { id: 1, x: 52, y: 12 },
+  { id: 1, x: 52, y: 14 },
   { id: 2, x: 84, y: 20 },
   { id: 3, x: 26, y: 46 },
   { id: 4, x: 64, y: 42 },
-  { id: 5, x: 12, y: 76 },
-  { id: 6, x: 44, y: 74 },
+  { id: 5, x: 14, y: 78 },
+  { id: 6, x: 46, y: 74 },
   { id: 7, x: 76, y: 68 },
-  { id: 8, x: 88, y: 44 },
+  { id: 8, x: 86, y: 44 },
 ];
 
 export function CorsiGame({
   difficulty,
+  voiceNarration,
   hintLevel,
   puzzleSeed,
   onFirstInteract,
@@ -51,8 +52,19 @@ export function CorsiGame({
 
   const inputStartRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (doneTimerRef.current !== null) {
+      window.clearTimeout(doneTimerRef.current);
+      doneTimerRef.current = null;
+    }
     let cancelled = false;
     setPhase('showing');
     setEntered([]);
@@ -81,6 +93,9 @@ export function CorsiGame({
       if (cancelled) return;
       setPhase('input');
       inputStartRef.current = performance.now();
+      if (voiceNarration) {
+        soundEngine.speak(backward ? 'Now tap them backwards, last to first.' : 'Your turn. Tap in order.');
+      }
     }, 450 + sequence.length * stepMs + 150);
     timers.push(tEnd);
 
@@ -88,7 +103,7 @@ export function CorsiGame({
       cancelled = true;
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [sequence, replays]);
+  }, [sequence, replays, backward, voiceNarration]);
 
   const handleTapBlock = (blockId: number) => {
     if (phase !== 'input') return;
@@ -106,7 +121,7 @@ export function CorsiGame({
     if (blockId !== expected[nextIdx]) {
       soundEngine.playNeutralTryAgain();
       setPhase('done');
-      setTimeout(() => {
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
           correct: false,
           rtMs: Math.round(now - inputStartRef.current),
@@ -114,7 +129,11 @@ export function CorsiGame({
           attempts: nextEntered.length,
           hintsUsed: hintLevel + replays,
           errorType: 'order_error',
-          meta: { span, backward, matchedBeforeError: nextIdx },
+          meta: {
+            span,
+            backward,
+            matchedBeforeError: nextIdx,
+          },
         });
       }, 450);
       return;
@@ -123,7 +142,7 @@ export function CorsiGame({
     if (nextEntered.length === expected.length) {
       soundEngine.playSuccess();
       setPhase('done');
-      setTimeout(() => {
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
           correct: true,
           rtMs: Math.round(now - inputStartRef.current),
@@ -131,7 +150,12 @@ export function CorsiGame({
           attempts: nextEntered.length,
           hintsUsed: hintLevel + replays,
           errorType: 'none',
-          meta: { span, backward },
+          meta: {
+            span,
+            backward,
+            achievedForwardSpan: backward ? 0 : span,
+            achievedBackwardSpan: backward ? span : 0,
+          },
         });
       }, 420);
     }
@@ -139,16 +163,26 @@ export function CorsiGame({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
-      <div className={`feedback-banner ${backward ? 'warn' : 'neutral'}`} role="status">
-        {phase === 'showing'
-          ? backward
-            ? `Watch (${span}) — then tap backwards`
-            : `Watch (${span})`
-          : phase === 'input'
+      {/* Visual direction ribbon for pre-readers */}
+      <div
+        className={`feedback-banner ${backward ? 'warn' : 'good'}`}
+        role="status"
+        style={{ fontWeight: 500 }}
+      >
+        <span aria-hidden="true" style={{ fontSize: '1.1rem', fontWeight: 700 }}>
+          {backward ? '←' : '→'}
+        </span>
+        <span>
+          {phase === 'showing'
             ? backward
-              ? `Tap backwards (${entered.length}/${span})`
-              : `Tap same order (${entered.length}/${span})`
-            : 'Done'}
+              ? `Backwards (${span}) · Watch first, then last to first`
+              : `Forward (${span}) · Watch closely`
+            : phase === 'input'
+              ? backward
+                ? `Tap backwards (${entered.length}/${span})`
+                : `Tap same order (${entered.length}/${span})`
+              : 'Done'}
+        </span>
       </div>
 
       <div
@@ -182,8 +216,8 @@ export function CorsiGame({
                 left: `${block.x}%`,
                 top: `${block.y}%`,
                 transform: 'translate(-50%, -50%)',
-                width: 60,
-                height: 60,
+                width: 56,
+                height: 56,
                 borderRadius: 'var(--radius-tile)',
                 background: isLit
                   ? 'var(--accent)'
@@ -191,7 +225,8 @@ export function CorsiGame({
                     ? 'var(--accent-tint)'
                     : 'var(--surface-tray)',
                 borderWidth: showHintFirst || isLit ? 3 : 2,
-                borderColor: showHintFirst || isLit || tappedOrder !== -1 ? 'var(--accent)' : 'var(--border-strong)',
+                borderColor:
+                  showHintFirst || isLit || tappedOrder !== -1 ? 'var(--accent)' : 'var(--border-strong)',
                 color: isLit ? 'var(--on-accent)' : 'var(--ink)',
                 fontWeight: 600,
               }}

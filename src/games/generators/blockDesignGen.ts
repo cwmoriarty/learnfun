@@ -21,6 +21,8 @@ const PRESETS_2X2_SOLID: BlockFace[][] = [
   ['a', 'a', 'b', 'b'],
   ['a', 'b', 'a', 'b'],
   ['a', 'a', 'a', 'b'],
+  ['b', 'a', 'a', 'a'],
+  ['b', 'b', 'a', 'a'],
 ];
 
 const PRESETS_2X2_DIAG: BlockFace[][] = [
@@ -30,6 +32,10 @@ const PRESETS_2X2_DIAG: BlockFace[][] = [
   ['se', 'a', 'a', 'nw'],
   ['ne', 'nw', 'se', 'sw'], // hourglass
   ['nw', 'a', 'b', 'se'],
+  ['sw', 'se', 'nw', 'ne'], // bowtie
+  ['ne', 'se', 'nw', 'sw'], // pinwheel
+  ['a', 'se', 'nw', 'b'],
+  ['sw', 'a', 'a', 'ne'],
 ];
 
 const PRESETS_3X3_DIAG: BlockFace[][] = [
@@ -38,6 +44,11 @@ const PRESETS_3X3_DIAG: BlockFace[][] = [
   ['nw', 'b', 'ne', 'b', 'a', 'b', 'sw', 'b', 'se'],
   ['se', 'b', 'sw', 'a', 'a', 'a', 'ne', 'b', 'nw'],
   ['a', 'sw', 'b', 'ne', 'a', 'sw', 'b', 'ne', 'a'], // diagonal stripe
+  ['nw', 'ne', 'nw', 'sw', 'a', 'se', 'nw', 'ne', 'nw'], // woven ribbon
+  ['b', 'se', 'b', 'se', 'a', 'sw', 'b', 'nw', 'b'], // tilted star
+  ['a', 'b', 'a', 'sw', 'a', 'se', 'ne', 'b', 'nw'], // crown
+  ['se', 'sw', 'se', 'ne', 'b', 'nw', 'se', 'sw', 'se'], // zigzag
+  ['nw', 'a', 'ne', 'b', 'a', 'b', 'sw', 'a', 'se'], // pillar
 ];
 
 export function generateBlockDesignPuzzle(difficulty: number, seed: number): BlockDesignPuzzle {

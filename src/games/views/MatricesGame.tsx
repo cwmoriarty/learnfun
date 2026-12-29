@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { GameComponentProps } from '../../types/models';
 import {
   generateMatrixPuzzle,
@@ -14,9 +14,9 @@ const COLOR_VAR: Record<MatrixColor, string> = {
   green: 'var(--piece-green)',
 };
 
-function MatrixGlyph({ spec, idPrefix }: { spec: MatrixCellSpec; idPrefix: string }) {
+function MatrixGlyph({ spec }: { spec: MatrixCellSpec }) {
+  const patId = useId();
   const color = COLOR_VAR[spec.color];
-  const patId = `stripe-${idPrefix}-${spec.color}`;
 
   const renderSingle = (cx: number, cy: number, r: number, key: number) => {
     const fillAttr =
@@ -108,22 +108,30 @@ export function MatricesGame({
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
   const [attempts, setAttempts] = useState(0);
   const [wrongChoices, setWrongChoices] = useState<Set<number>>(new Set());
+  const [revealedWhy, setRevealedWhy] = useState(false);
   const [solved, setSolved] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
     setAttempts(0);
     setWrongChoices(new Set());
+    setRevealedWhy(false);
     setSolved(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzleSeed, difficulty]);
 
   const minScanMs = 950 + difficulty * 90;
 
   const handlePick = (idx: number) => {
-    if (solved || wrongChoices.has(idx)) return;
+    if (solved || revealedWhy || wrongChoices.has(idx)) return;
     const now = performance.now();
     const elapsed = now - startRef.current;
     if (firstMoveRef.current === null) {
@@ -137,7 +145,7 @@ export function MatricesGame({
     if (idx === puzzle.answerIndex) {
       soundEngine.playSuccess();
       setSolved(true);
-      setTimeout(() => {
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
           correct: nextAttempts === 1,
           rtMs: Math.round(elapsed),
@@ -153,6 +161,7 @@ export function MatricesGame({
       const rapid = elapsed < minScanMs && nextAttempts === 1;
       if (rapid) {
         onRapidGuessWarning?.();
+        setRevealedWhy(true);
         onComplete({
           correct: false,
           rtMs: Math.round(elapsed),
@@ -171,15 +180,19 @@ export function MatricesGame({
       setWrongChoices(nextWrong);
 
       if (nextAttempts >= 2) {
-        onComplete({
-          correct: false,
-          rtMs: Math.round(elapsed),
-          firstMoveMs: Math.round(firstMoveRef.current ?? elapsed),
-          attempts: nextAttempts,
-          hintsUsed: hintLevel,
-          errorType: 'distractor_perceptual',
-          meta: { matrixSize: puzzle.size },
-        });
+        // Show why: place the matching answer gently in the empty box and display the rule
+        setRevealedWhy(true);
+        doneTimerRef.current = window.setTimeout(() => {
+          onComplete({
+            correct: false,
+            rtMs: Math.round(elapsed),
+            firstMoveMs: Math.round(firstMoveRef.current ?? elapsed),
+            attempts: nextAttempts,
+            hintsUsed: hintLevel,
+            errorType: 'distractor_perceptual',
+            meta: { matrixSize: puzzle.size },
+          });
+        }, 550);
       }
     }
   };
@@ -208,9 +221,9 @@ export function MatricesGame({
             className={`matrix-cell ${cell === null ? 'missing' : ''}`}
           >
             {cell ? (
-              <MatrixGlyph spec={cell} idPrefix={`g${puzzleSeed}-${idx}`} />
-            ) : solved ? (
-              <MatrixGlyph spec={puzzle.choices[puzzle.answerIndex]} idPrefix={`ans-${puzzleSeed}`} />
+              <MatrixGlyph spec={cell} />
+            ) : solved || revealedWhy ? (
+              <MatrixGlyph spec={puzzle.choices[puzzle.answerIndex]} />
             ) : (
               <span style={{ fontSize: '1.5rem', color: 'var(--accent)', fontWeight: 500 }}>?</span>
             )}
@@ -218,26 +231,26 @@ export function MatricesGame({
         ))}
       </div>
 
-      {hintLevel >= 1 && (
+      {(hintLevel >= 1 || revealedWhy) && (
         <div className="feedback-banner neutral" role="status">
-          {puzzle.ruleSummary}
+          {revealedWhy ? `Why it fits: ${puzzle.ruleSummary}` : puzzle.ruleSummary}
         </div>
       )}
 
       <div className="choice-row" role="group" aria-label="Pattern choices">
         {puzzle.choices.map((choice, idx) => {
-          const isDisabled = wrongChoices.has(idx) || dimmedByHint.has(idx) || solved;
+          const isDisabled = wrongChoices.has(idx) || dimmedByHint.has(idx) || solved || revealedWhy;
           return (
             <button
               key={idx}
               type="button"
-              className={`choice-card ${solved && idx === puzzle.answerIndex ? 'hint-highlight' : ''}`}
+              className={`choice-card ${(solved || revealedWhy) && idx === puzzle.answerIndex ? 'hint-highlight' : ''}`}
               disabled={isDisabled}
               onClick={() => handlePick(idx)}
-              aria-label={`Option ${idx + 1}: ${choice.count} ${choice.color} ${choice.fill} ${choice.shape}`}
+              aria-label={`Option ${idx + 1}: ${choice.count} ${choice.color} ${choice.fill} ${choice.shape}${choice.rotation ? ` turned ${choice.rotation} degrees` : ''}`}
               style={{ opacity: dimmedByHint.has(idx) ? 0.25 : undefined }}
             >
-              <MatrixGlyph spec={choice} idPrefix={`c${puzzleSeed}-${idx}`} />
+              <MatrixGlyph spec={choice} />
             </button>
           );
         })}

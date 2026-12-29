@@ -26,20 +26,33 @@ export function ModalDialog({
   footer,
 }: ModalDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    let focusTimer: number | null = null;
+
     if (open && !dialog.open) {
       dialog.showModal();
-      const target = dialog.querySelector<HTMLElement>('[data-autofocus], input:not([type="hidden"]), textarea');
+      const target = dialog.querySelector<HTMLElement>(
+        '[data-autofocus], input:not([type="hidden"]), textarea'
+      );
       if (target) {
-        window.setTimeout(() => target.focus(), 0);
+        focusTimer = window.setTimeout(() => target.focus(), 0);
       }
     } else if (!open && dialog.open) {
       dialog.close();
     }
+
+    return () => {
+      if (focusTimer !== null) window.clearTimeout(focusTimer);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -48,7 +61,7 @@ export function ModalDialog({
 
     const handleClose = () => {
       dialog.returnValue = '';
-      onClose();
+      onCloseRef.current();
     };
     dialog.addEventListener('close', handleClose);
 
@@ -76,16 +89,16 @@ export function ModalDialog({
       dialog.removeEventListener('pointerdown', onPointerDown);
       dialog.removeEventListener('pointerup', onPointerUp);
     };
-  }, [lightDismiss, onClose]);
+  }, [lightDismiss]);
 
   const extraAttrs = lightDismiss ? ({ closedby: 'any' } as Record<string, string>) : {};
 
   return (
     <dialog ref={ref} className="learnfun-dialog" aria-labelledby={titleId} {...extraAttrs}>
       <div className="dialog-header">
-        <h1 id={titleId} style={{ fontSize: '1.2rem' }}>
+        <h2 id={titleId} style={{ fontSize: '1.2rem' }}>
           {title}
-        </h1>
+        </h2>
         <button
           type="button"
           className="btn-quiet"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChildProfile, ThemeId } from '../types/models';
 import {
   PASSWORD_LENGTH,
@@ -36,6 +36,18 @@ export function PictureLockScreen({
     text: profiles.length === 0 ? 'Add a player to pick 4 pictures' : 'Tap your 4 pictures in order',
   });
   const [gridSeed, setGridSeed] = useState(1);
+  const timerRef = useRef<number | null>(null);
+
+  const clearPendingTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearPendingTimer();
+  }, []);
 
   const pictures = useMemo(
     () => (shuffleGrid ? getShuffledPictures(gridSeed) : PASSWORD_PICTURES),
@@ -52,6 +64,7 @@ export function PictureLockScreen({
 
   const handleTapPicture = (picId: string, label: string) => {
     if (profiles.length === 0 || entered.length >= PASSWORD_LENGTH) return;
+    clearPendingTimer();
     soundEngine.playStep(entered.length);
     soundEngine.speak(label);
 
@@ -63,21 +76,24 @@ export function PictureLockScreen({
       if (match.kind === 'child') {
         soundEngine.playSuccess();
         setStatus({ tone: 'good', text: `Hi, ${match.profile.name}` });
-        window.setTimeout(() => {
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
           setEntered([]);
           onLoginChild(match.profile);
         }, 280);
       } else if (match.kind === 'parent') {
         soundEngine.playSuccess();
         setStatus({ tone: 'good', text: `Opening Parent Mode for ${match.profile.name}` });
-        window.setTimeout(() => {
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
           setEntered([]);
           onLoginParent(match.profile);
         }, 280);
       } else {
         soundEngine.playNeutralTryAgain();
         setStatus({ tone: 'warn', text: 'Try again' });
-        window.setTimeout(() => {
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
           setEntered([]);
           if (shuffleGrid) setGridSeed((s) => s + 1);
         }, 720);
@@ -172,22 +188,13 @@ export function PictureLockScreen({
             ))}
           </div>
 
-          <div
-            className="lock-footer"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-              paddingTop: 'var(--space-1)',
-            }}
-          >
+          <div className="lock-footer">
             <button
               type="button"
               className="btn-quiet"
               disabled={entered.length === 0}
               onClick={() => {
+                clearPendingTimer();
                 soundEngine.playTap();
                 setEntered([]);
                 setStatus({ tone: 'neutral', text: 'Tap your 4 pictures in order' });
@@ -196,11 +203,25 @@ export function PictureLockScreen({
               Clear
             </button>
             <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-quiet" onClick={onOpenOnboarding}>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => {
+                  clearPendingTimer();
+                  onOpenOnboarding();
+                }}
+              >
                 <UiIcon name="plus" />
                 <span>Add player</span>
               </button>
-              <button type="button" className="btn-quiet" onClick={onRequestParentRecovery}>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => {
+                  clearPendingTimer();
+                  onRequestParentRecovery();
+                }}
+              >
                 <UiIcon name="lock" />
                 <span>Grown-ups</span>
               </button>

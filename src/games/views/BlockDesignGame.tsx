@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { GameComponentProps } from '../../types/models';
 import {
   BLOCK_FACE_ORDER,
@@ -8,18 +8,19 @@ import {
 import { soundEngine } from '../../engine/audio';
 
 function KohsTileSvg({ face, size = 64 }: { face: BlockFace; size?: number }) {
+  const clipId = useId();
   const primary = 'var(--piece-red)';
   const cream = 'var(--surface)';
 
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" style={{ display: 'block' }}>
       <defs>
-        <clipPath id={`kohs-clip-${face}-${size}`}>
+        <clipPath id={clipId}>
           <rect x="2" y="2" width="60" height="60" rx="3" />
         </clipPath>
       </defs>
       <rect x="1" y="1" width="62" height="62" rx="4" fill={face === 'a' ? primary : cream} stroke="var(--ink)" strokeWidth="2" />
-      <g clipPath={`url(#kohs-clip-${face}-${size})`}>
+      <g clipPath={`url(#${clipId})`}>
         {face === 'nw' && <polygon points="1,1 63,1 1,63" fill={primary} />}
         {face === 'ne' && <polygon points="1,1 63,1 63,63" fill={primary} />}
         {face === 'se' && <polygon points="63,1 63,63 1,63" fill={primary} />}
@@ -57,6 +58,7 @@ export function BlockDesignGame({
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
   const [board, setBoard] = useState<BlockFace[]>(() =>
     Array(puzzle.size * puzzle.size).fill('b')
   );
@@ -65,12 +67,17 @@ export function BlockDesignGame({
   const [solved, setSolved] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
     setBoard(Array(puzzle.size * puzzle.size).fill('b'));
     setActiveBrush('cycle');
     setTaps(0);
     setSolved(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzle]);
 
   const firstMismatchIdx = useMemo(
@@ -103,7 +110,7 @@ export function BlockDesignGame({
     if (matched) {
       soundEngine.playSuccess();
       setSolved(true);
-      setTimeout(() => {
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
           correct: true,
           rtMs: Math.round(now - startRef.current),
@@ -228,14 +235,30 @@ export function BlockDesignGame({
             aria-pressed={activeBrush === face}
             style={{
               padding: 4,
-              borderColor: activeBrush === face ? 'var(--accent)' : 'var(--border)',
+              borderColor:
+                activeBrush === face ||
+                (hintLevel >= 2 && firstMismatchIdx !== -1 && puzzle.target[firstMismatchIdx] === face)
+                  ? 'var(--accent)'
+                  : 'var(--border)',
               background: activeBrush === face ? 'var(--accent-tint)' : 'var(--surface-raised)',
+              boxShadow:
+                hintLevel >= 2 && firstMismatchIdx !== -1 && puzzle.target[firstMismatchIdx] === face
+                  ? '0 0 0 3px var(--accent-tint)'
+                  : undefined,
             }}
           >
             <KohsTileSvg face={face} size={34} />
           </button>
         ))}
       </div>
+
+      {hintLevel >= 1 && !solved && firstMismatchIdx !== -1 && (
+        <div className="feedback-banner neutral" role="status">
+          {hintLevel >= 2
+            ? 'Tap the outlined tile style below, then tap the highlighted square.'
+            : 'Look closely at the highlighted square in your tray.'}
+        </div>
+      )}
     </div>
   );
 }

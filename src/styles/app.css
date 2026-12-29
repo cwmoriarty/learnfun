@@ -863,10 +863,34 @@ dialog.learnfun-dialog::backdrop {
   border-left-color: var(--alert);
 }
 
+/* Responsive semantic data tables — following modern-web-guidance `responsive-table` */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(460px, 75dvh);
+  container-type: inline-size;
+}
+
 .data-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.9rem;
+}
+
+.data-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.data-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
+  font-weight: 500;
+  color: var(--ink);
 }
 
 .data-table th,
@@ -885,6 +909,152 @@ dialog.learnfun-dialog::backdrop {
 .data-table th.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+@container (width < 430px) {
+  .data-table,
+  .data-table thead,
+  .data-table tbody,
+  .data-table tr,
+  .data-table th,
+  .data-table td {
+    display: block;
+  }
+
+  .data-table thead {
+    display: none;
+  }
+
+  .data-table tr {
+    margin-block-end: var(--space-3);
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-control);
+    overflow: hidden;
+  }
+
+  .data-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--surface-subtle);
+    border-bottom: var(--border-width) solid var(--border);
+  }
+
+  .data-table td,
+  .data-table td.num {
+    text-align: left;
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .domain-details-table {
+    --label-2: "Score";
+    --label-3: "vs Age";
+    --label-4: "Trials";
+    --label-5: "Guess";
+  }
+
+  .fatigue-table {
+    --label-2: "Trials";
+    --label-3: "Accuracy";
+    --label-4: "Rapid guess";
+  }
+
+  .recent-trials-table {
+    --label-2: "Pace";
+    --label-3: "Time";
+    --label-4: "Result";
+  }
+
+  .games-table {
+    --label-2: "Based on";
+  }
+
+  .data-table td:nth-child(2)::before {
+    content: var(--label-2) ": ";
+    color: var(--ink-secondary);
+  }
+  .data-table td:nth-child(3)::before {
+    content: var(--label-3) ": ";
+    color: var(--ink-secondary);
+  }
+  .data-table td:nth-child(4)::before {
+    content: var(--label-4) ": ";
+    color: var(--ink-secondary);
+  }
+  .data-table td:nth-child(5)::before {
+    content: var(--label-5) ": ";
+    color: var(--ink-secondary);
+  }
+}
+
+/* Mini Marble Jar pill in active puzzle stage */
+.mini-jar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  border: var(--border-width) solid var(--border);
+  transition: transform var(--dur-base) var(--ease-standard), border-color var(--dur-base) var(--ease-standard);
+}
+
+.mini-jar-pill.pulse {
+  border-color: var(--accent);
+  transform: scale(1.08);
+}
+
+/* Music Loom acoustic bead ripple & Wonder Shelf bespoke toy motions */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .loom-bead-ring {
+    box-shadow: 0 0 0 6px var(--accent-tint);
+  }
+
+  :root:not([data-reduced-motion='true']) .toy-anim-spin {
+    animation: toy-spin 580ms var(--ease-standard);
+  }
+
+  :root:not([data-reduced-motion='true']) .toy-anim-swing {
+    animation: toy-swing 580ms var(--ease-standard);
+    transform-origin: top center;
+  }
+
+  :root:not([data-reduced-motion='true']) .toy-anim-hop {
+    animation: toy-hop 520ms var(--ease-standard);
+  }
+
+  :root:not([data-reduced-motion='true']) .toy-anim-pulse {
+    animation: toy-pulse 520ms var(--ease-standard);
+  }
+}
+
+@keyframes toy-spin {
+  0% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(190deg) scale(1.06); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes toy-swing {
+  0% { transform: rotate(0deg); }
+  25% { transform: rotate(-14deg); }
+  60% { transform: rotate(12deg); }
+  82% { transform: rotate(-5deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes toy-hop {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(-10px) scale(1.05); }
+  70% { transform: translateY(2px); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes toy-pulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.12); }
+  100% { transform: scale(1); }
 }
 
 .setting-row {
@@ -908,6 +1078,7 @@ dialog.learnfun-dialog::backdrop {
 
 .field-group input[type='text'],
 .field-group input[type='number'],
+.field-group input[type='password'],
 .field-group select {
   min-block-size: var(--target-size);
   padding: var(--space-2) var(--space-3);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   ChildProfile,
   GameComponentProps,
@@ -14,6 +14,8 @@ import {
 import { GAME_BY_ID } from '../games/registry';
 import { soundEngine } from '../engine/audio';
 import { UiIcon } from './Icons';
+import { ErrorBoundary } from './ErrorBoundary';
+import { GameHowToPlayModal } from './GameHowToPlayModal';
 
 import { MatricesGame } from '../games/views/MatricesGame';
 import { BalanceGame } from '../games/views/BalanceGame';
@@ -43,6 +45,95 @@ const GAME_COMPONENTS: Record<GameId, React.ComponentType<GameComponentProps>> =
   trails: TrailsGame,
 };
 
+function getMaxHintsForGame(gameId: GameId, difficulty: number): number {
+  if (gameId === 'cardsort' && difficulty <= 4) return 0; // Rule already shown explicitly
+  if (gameId === 'flanker' && difficulty <= 2) return 0; // Center already highlighted
+  if (
+    gameId === 'matrices' ||
+    gameId === 'tower' ||
+    gameId === 'mastermind' ||
+    gameId === 'blocks' ||
+    gameId === 'sliding'
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
+function MiniMarbleJar({
+  filled,
+  threshold,
+  pulse,
+}: {
+  filled: number;
+  threshold: number;
+  pulse: boolean;
+}) {
+  const count = Math.min(threshold, filled);
+  const colors = [
+    'var(--accent)',
+    'var(--piece-yellow)',
+    'var(--piece-blue)',
+    'var(--piece-red)',
+    'var(--piece-orange)',
+    'var(--piece-purple)',
+  ];
+  const slots = [
+    [13, 30],
+    [21, 30],
+    [29, 30],
+    [17, 23],
+    [25, 23],
+    [13, 16],
+    [21, 16],
+    [29, 16],
+  ];
+
+  return (
+    <div
+      className={`mini-jar-pill ${pulse ? 'pulse' : ''}`}
+      title={`${count} of ${threshold} marbles to a new toy`}
+      aria-label={`${count} of ${threshold} marbles to a new toy`}
+    >
+      <svg width="24" height="30" viewBox="0 0 42 44" aria-hidden="true">
+        <rect
+          x="11"
+          y="2"
+          width="20"
+          height="5"
+          rx="2"
+          fill="var(--surface-tray-edge)"
+          stroke="var(--ink)"
+          strokeWidth="1.4"
+        />
+        <path
+          d="M8 8 H34 V34 A6 6 0 0 1 28 40 H14 A6 6 0 0 1 8 34 Z"
+          fill="var(--surface)"
+          stroke="var(--ink)"
+          strokeWidth="1.6"
+        />
+        {Array.from({ length: count }).map((_, idx) => {
+          const [cx, cy] = slots[idx % slots.length];
+          return (
+            <circle
+              key={idx}
+              cx={cx}
+              cy={cy}
+              r="4.2"
+              fill={colors[idx % colors.length]}
+              stroke="var(--ink)"
+              strokeWidth="1"
+            />
+          );
+        })}
+      </svg>
+      <span className="tabular" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+        {count}/{threshold}
+      </span>
+    </div>
+  );
+}
+
 interface GameSessionShellProps {
   profile: ChildProfile;
   sessionId: string;
@@ -65,13 +156,36 @@ export function GameSessionShell({
   const [stepIdx, setStepIdx] = useState(0);
   const [puzzleSeed, setPuzzleSeed] = useState(() => Math.floor(Date.now() % 100000));
   const [hintLevel, setHintLevel] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [breathPause, setBreathPause] = useState(false);
+  const [jarPulse, setJarPulse] = useState(false);
   const [betweenState, setBetweenState] = useState<{
     message: string;
     tone: 'good' | 'neutral' | 'warn';
     finishedFlow?: boolean;
+    retrySameStep?: boolean;
   } | null>(null);
+  const [pendingSunset, setPendingSunset] = useState(false);
   const [sunsetReached, setSunsetReached] = useState(false);
+
+  // Lock single-game difficulty for the active puzzle so rating changes after onComplete
+  // NEVER remount a live puzzle underneath the open feedback banner.
+  const [lockedSingleDifficulty, setLockedSingleDifficulty] = useState<number>(() =>
+    mode.kind === 'single'
+      ? ratingToDifficulty(profile.domainSkills[GAME_BY_ID[mode.gameId].domain].rating)
+      : 1
+  );
+
+  const breathTimerRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (breathTimerRef.current !== null) window.clearTimeout(breathTimerRef.current);
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+      soundEngine.stopSpeaking();
+    };
+  }, []);
 
   const activeStep: FlowWaveStep =
     mode.kind === 'flow'
@@ -79,13 +193,14 @@ export function GameSessionShell({
       : {
           gameId: mode.gameId,
           domain: GAME_BY_ID[mode.gameId].domain,
-          difficulty: ratingToDifficulty(profile.domainSkills[GAME_BY_ID[mode.gameId].domain].rating),
+          difficulty: lockedSingleDifficulty,
           waveSlot: 'stretch',
           label: 'Practice',
         };
 
   const meta = GAME_BY_ID[activeStep.gameId];
   const ActiveGame = GAME_COMPONENTS[activeStep.gameId];
+  const maxHints = getMaxHintsForGame(activeStep.gameId, activeStep.difficulty);
 
   useEffect(() => {
     soundEngine.speak(meta.shortCue);
@@ -94,11 +209,21 @@ export function GameSessionShell({
   const handleRapidWarning = () => {
     soundEngine.playBreathPause();
     setBreathPause(true);
-    window.setTimeout(() => setBreathPause(false), 1650);
+    if (breathTimerRef.current !== null) window.clearTimeout(breathTimerRef.current);
+    breathTimerRef.current = window.setTimeout(() => {
+      breathTimerRef.current = null;
+      setBreathPause(false);
+    }, 1650);
   };
 
   const handleTrialComplete = (result: GameTrialResult) => {
-    const minPlausibleMs = meta.baseMinPlausibleMs + activeStep.difficulty * 70;
+    // Fast-response inhibition/flanker tasks keep a flat 280ms floor so healthy 500-800ms
+    // pediatric RTs on higher tiers are never misclassified as rapid guesses.
+    const isFastAttentionTask = activeStep.gameId === 'flanker' || activeStep.gameId === 'inhibition';
+    const minPlausibleMs = isFastAttentionTask
+      ? meta.baseMinPlausibleMs
+      : meta.baseMinPlausibleMs + activeStep.difficulty * 70;
+
     const guessClass = classifyResponseEffort({
       rtMs: result.rtMs,
       firstMoveMs: result.firstMoveMs,
@@ -138,18 +263,24 @@ export function GameSessionShell({
 
     onRecordTrial(trial, earnedMarble, earnedHardSolve);
 
-    // Check Digital Sunset gentle wind-down off-ramp
-    if (
-      profile.settings.sunsetMinutes > 0 &&
-      elapsedMin >= profile.settings.sunsetMinutes
-    ) {
-      setSunsetReached(true);
+    if (earnedMarble) {
+      setJarPulse(true);
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+      pulseTimerRef.current = window.setTimeout(() => {
+        pulseTimerRef.current = null;
+        setJarPulse(false);
+      }, 650);
+    }
+
+    if (profile.settings.sunsetMinutes > 0 && elapsedMin >= profile.settings.sunsetMinutes) {
+      setPendingSunset(true);
     }
 
     if (guessClass === 'rapid_guess') {
       setBetweenState({
-        message: 'Too fast. Look closely, then pick.',
+        message: 'Too fast. Look closely, then try a fresh one.',
         tone: 'warn',
+        retrySameStep: true,
       });
       return;
     }
@@ -157,9 +288,7 @@ export function GameSessionShell({
     const isLastFlowStep = mode.kind === 'flow' && stepIdx + 1 >= mode.steps.length;
     if (isLastFlowStep) {
       setBetweenState({
-        message: result.correct
-          ? 'All 6 done. Nice thinking.'
-          : 'All 6 done. Good try.',
+        message: result.correct ? 'All 6 done. Nice thinking.' : 'All 6 done. Good try.',
         tone: 'good',
         finishedFlow: true,
       });
@@ -179,19 +308,58 @@ export function GameSessionShell({
     }
   };
 
-  const handleNext = () => {
-    soundEngine.playTap();
+  const advanceToFreshPuzzle = (advanceFlowStep: boolean) => {
     setBetweenState(null);
     setHintLevel(0);
     if (mode.kind === 'flow') {
-      if (stepIdx + 1 >= mode.steps.length) {
-        onExit();
-        return;
+      if (advanceFlowStep) {
+        if (stepIdx + 1 >= mode.steps.length) {
+          onExit();
+          return;
+        }
+        setStepIdx((i) => i + 1);
       }
-      setStepIdx((i) => i + 1);
+    } else {
+      setLockedSingleDifficulty(
+        ratingToDifficulty(profile.domainSkills[GAME_BY_ID[mode.gameId].domain].rating)
+      );
     }
     setPuzzleSeed((s) => s + 137);
   };
+
+  const handleNext = () => {
+    soundEngine.playTap();
+    if (breathTimerRef.current !== null) {
+      window.clearTimeout(breathTimerRef.current);
+      breathTimerRef.current = null;
+      setBreathPause(false);
+    }
+    if (pendingSunset) {
+      setPendingSunset(false);
+      setBetweenState(null);
+      setSunsetReached(true);
+      return;
+    }
+    const shouldAdvance = !betweenState?.retrySameStep;
+    advanceToFreshPuzzle(shouldAdvance);
+  };
+
+  // Allow Enter key to advance calmly once feedback banner is visible
+  useEffect(() => {
+    if (!betweenState || helpOpen || sunsetReached) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !e.defaultPrevented) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT') return;
+        e.preventDefault();
+        if (betweenState.finishedFlow) onExit();
+        else handleNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [betweenState, helpOpen, sunsetReached, pendingSunset, stepIdx]);
 
   if (sunsetReached) {
     return (
@@ -218,7 +386,10 @@ export function GameSessionShell({
             <button
               type="button"
               className="btn-quiet"
-              onClick={() => setSunsetReached(false)}
+              onClick={() => {
+                setSunsetReached(false);
+                advanceToFreshPuzzle(true);
+              }}
             >
               One more
             </button>
@@ -255,26 +426,66 @@ export function GameSessionShell({
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <MiniMarbleJar
+            filled={profile.marblesTowardCapsule}
+            threshold={profile.nextCapsuleThreshold}
+            pulse={jarPulse}
+          />
           <button
             type="button"
-            className="btn-soft"
-            disabled={hintLevel >= 2 || betweenState !== null}
+            className="btn-quiet"
             onClick={() => {
               soundEngine.playTap();
-              setHintLevel((h) => Math.min(2, h + 1));
+              setHelpOpen(true);
             }}
-            aria-label="Hint"
+            aria-label="How to play"
+            title="How to play"
           >
-            <UiIcon name="hint" />
-            <span>Hint</span>
+            <UiIcon name="help" />
           </button>
+          {maxHints > 0 && (
+            <button
+              type="button"
+              className="btn-soft"
+              disabled={hintLevel >= maxHints || betweenState !== null}
+              onClick={() => {
+                soundEngine.playTap();
+                setHintLevel((h) => Math.min(maxHints, h + 1));
+              }}
+              aria-label="Hint"
+            >
+              <UiIcon name="hint" />
+              <span>Hint</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '0.94rem' }}>
-        {meta.shortCue}
-      </p>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 'var(--space-2)',
+          flexWrap: 'wrap',
+        }}
+      >
+        <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '0.94rem' }}>
+          {meta.shortCue}
+        </p>
+        <button
+          type="button"
+          className="btn-quiet"
+          onClick={() => soundEngine.speakNow(meta.shortCue)}
+          aria-label="Read directions aloud"
+          title="Read aloud"
+          style={{ minBlockSize: 36, minInlineSize: 36, padding: '4px 10px', fontSize: '0.84rem' }}
+        >
+          <UiIcon name="sound_on" size={16} />
+          <span>Listen</span>
+        </button>
+      </div>
 
       <div className="tray stage-board">
         {breathPause && (
@@ -287,18 +498,20 @@ export function GameSessionShell({
           </div>
         )}
 
-        <ActiveGame
-          key={`${activeStep.gameId}-${puzzleSeed}-${activeStep.difficulty}`}
-          difficulty={activeStep.difficulty}
-          age={profile.age}
-          theme={profile.settings.theme}
-          tapToPlaceMode={profile.settings.tapToPlaceMode}
-          voiceNarration={profile.settings.voiceNarration}
-          hintLevel={hintLevel}
-          puzzleSeed={puzzleSeed}
-          onRapidGuessWarning={handleRapidWarning}
-          onComplete={handleTrialComplete}
-        />
+        <ErrorBoundary onReset={onExit}>
+          <ActiveGame
+            key={`${activeStep.gameId}-${puzzleSeed}-${activeStep.difficulty}`}
+            difficulty={activeStep.difficulty}
+            age={profile.age}
+            theme={profile.settings.theme}
+            tapToPlaceMode={profile.settings.tapToPlaceMode}
+            voiceNarration={profile.settings.voiceNarration}
+            hintLevel={hintLevel}
+            puzzleSeed={puzzleSeed}
+            onRapidGuessWarning={handleRapidWarning}
+            onComplete={handleTrialComplete}
+          />
+        </ErrorBoundary>
 
         {betweenState && (
           <div
@@ -327,13 +540,19 @@ export function GameSessionShell({
                 </>
               ) : (
                 <button type="button" className="btn-primary" onClick={handleNext}>
-                  Next puzzle
+                  {betweenState.retrySameStep ? 'Try a fresh one' : 'Next puzzle'}
                 </button>
               )}
             </div>
           </div>
         )}
       </div>
+
+      <GameHowToPlayModal
+        open={helpOpen}
+        gameId={activeStep.gameId}
+        onClose={() => setHelpOpen(false)}
+      />
     </div>
   );
 }

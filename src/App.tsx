@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   ChildProfile,
   FamilySpace,
@@ -26,6 +26,7 @@ import { PlayroomHome } from './components/PlayroomHome';
 import { GameSessionShell } from './components/GameSessionShell';
 import { ParentDashboard } from './components/ParentDashboard';
 import { ParentalGate } from './components/ParentalGate';
+import { ParentPinModal } from './components/ParentPinModal';
 import { CapsuleRevealDialog } from './components/ProgressVessel';
 import { WonderShelfView } from './components/WonderShelfView';
 import { MarbleChimeBoard } from './components/freeplay/MarbleChimeBoard';
@@ -48,28 +49,43 @@ type AppView =
 
 export function App() {
   const [family, setFamily] = useState<FamilySpace>(() => loadFamilySpaceSync());
+  const familyRef = useRef<FamilySpace>(family);
+  familyRef.current = family;
+  const userMutatedRef = useRef(false);
+
   const [view, setView] = useState<AppView>({ kind: 'lock' });
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [recoveryGateOpen, setRecoveryGateOpen] = useState(false);
+  const [pendingPinProfile, setPendingPinProfile] = useState<ChildProfile | null>(null);
   const [revealedWonder, setRevealedWonder] = useState<WonderItem | null>(null);
   const [sunsetWarming, setSunsetWarming] = useState(false);
 
-  // Hydrate offline IndexedDB snapshot if newer
+  // Hydrate newer IndexedDB or native backup snapshot ONLY if user hasn't mutated state yet
   useEffect(() => {
+    let active = true;
     void hydrateFamilySpaceFromIdb().then((stored) => {
-      if (stored && stored.updatedAt > family.updatedAt) {
+      if (!active || userMutatedRef.current || !stored) return;
+      if (stored.updatedAt > familyRef.current.updatedAt) {
+        familyRef.current = stored;
         setFamily(stored);
       }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const persistFamily = (updater: (prev: FamilySpace) => FamilySpace) => {
-    setFamily((prev) => {
-      const next = updater(prev);
-      saveFamilySpace(next);
-      return next;
-    });
+  // Pure commit helper — zero side effects inside React state updaters (StrictMode & React 19 safe)
+  const commitFamily = (updater: (prev: FamilySpace) => FamilySpace): FamilySpace => {
+    userMutatedRef.current = true;
+    const next: FamilySpace = {
+      ...updater(familyRef.current),
+      updatedAt: Date.now(),
+    };
+    familyRef.current = next;
+    setFamily(next);
+    saveFamilySpace(next);
+    return next;
   };
 
   const activeProfile: ChildProfile | null =
@@ -77,10 +93,20 @@ export function App() {
       ? family.profiles.find((p) => p.id === view.profileId) ?? null
       : null;
 
+  // Recover gracefully if an active profile disappears (e.g. after restore/delete)
+  useEffect(() => {
+    if (view.kind !== 'lock' && !activeProfile) {
+      setView({ kind: 'lock' });
+    }
+  }, [view.kind, activeProfile]);
+
   const activeTheme: ThemeId = activeProfile?.settings.theme ?? family.defaultTheme;
   const reducedMotion = activeProfile?.settings.reducedMotion ?? false;
   const soundEnabled = activeProfile?.settings.soundEnabled ?? true;
-  const voiceNarration = activeProfile?.settings.voiceNarration ?? false;
+  // On the lock screen, honor voiceNarration if any child profile in the family uses voice cues
+  const voiceNarration =
+    activeProfile?.settings.voiceNarration ??
+    family.profiles.some((p) => p.settings.voiceNarration);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', activeTheme);
@@ -120,7 +146,7 @@ export function App() {
   const handleThemeSwitch = (theme: ThemeId) => {
     soundEngine.playTap();
     if (activeProfile) {
-      persistFamily((prev) => ({
+      commitFamily((prev) => ({
         ...prev,
         defaultTheme: theme,
         profiles: prev.profiles.map((p) =>
@@ -130,7 +156,7 @@ export function App() {
         ),
       }));
     } else {
-      persistFamily((prev) => ({ ...prev, defaultTheme: theme }));
+      commitFamily((prev) => ({ ...prev, defaultTheme: theme }));
     }
   };
 
@@ -142,10 +168,10 @@ export function App() {
   }) => {
     const profile = createChildProfile({
       ...data,
-      familySalt: family.id,
+      familySalt: familyRef.current.id,
       theme: activeTheme,
     });
-    persistFamily((prev) => ({
+    commitFamily((prev) => ({
       ...prev,
       profiles: [...prev.profiles, profile],
     }));
@@ -162,7 +188,7 @@ export function App() {
   ) => {
     let unlocked: WonderItem | null = null;
 
-    persistFamily((prev) => {
+    commitFamily((prev) => {
       const withTrial = appendTrial(prev, trial);
       const nextProfiles = withTrial.profiles.map((p) => {
         if (p.id !== trial.profileId) return p;
@@ -291,7 +317,7 @@ export function App() {
               className="btn-quiet"
               aria-label={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
               onClick={() =>
-                persistFamily((prev) => ({
+                commitFamily((prev) => ({
                   ...prev,
                   profiles: prev.profiles.map((p) =>
                     p.id === activeProfile.id
@@ -325,14 +351,20 @@ export function App() {
       </header>
 
       <main id="main-content" className="main-container" tabIndex={-1}>
-        {view.kind === 'lock' && (
+        {(view.kind === 'lock' || !activeProfile) && (
           <PictureLockScreen
             profiles={family.profiles}
             familySalt={family.id}
             theme={activeTheme}
             shuffleGrid={family.profiles.some((p) => p.settings.shufflePasswordGrid)}
             onLoginChild={(p) => setView({ kind: 'playroom', profileId: p.id })}
-            onLoginParent={(p) => setView({ kind: 'parent', profileId: p.id })}
+            onLoginParent={(p) => {
+              if (p.settings.parentPinHash) {
+                setPendingPinProfile(p);
+              } else {
+                setView({ kind: 'parent', profileId: p.id });
+              }
+            }}
             onOpenOnboarding={() => setOnboardingOpen(true)}
             onRequestParentRecovery={() => setRecoveryGateOpen(true)}
           />
@@ -414,18 +446,33 @@ export function App() {
             family={family}
             initialProfileId={activeProfile.id}
             onUpdateProfile={(pid, updater) =>
-              persistFamily((prev) => ({
+              commitFamily((prev) => ({
                 ...prev,
                 profiles: prev.profiles.map((p) => (p.id === pid ? updater(p) : p)),
               }))
             }
+            onUpdateDefaultTheme={(theme) =>
+              commitFamily((prev) => ({ ...prev, defaultTheme: theme }))
+            }
+            onReplaceFamily={(next) => {
+              commitFamily(() => next);
+              if (next.profiles[0]) {
+                setView({ kind: 'parent', profileId: next.profiles[0].id });
+              } else {
+                setView({ kind: 'lock' });
+              }
+            }}
             onDeleteProfile={(pid) => {
-              persistFamily((prev) => ({
+              const updated = commitFamily((prev) => ({
                 ...prev,
                 profiles: prev.profiles.filter((p) => p.id !== pid),
                 trials: prev.trials.filter((t) => t.profileId !== pid),
               }));
-              setView({ kind: 'lock' });
+              if (updated.profiles[0]) {
+                setView({ kind: 'parent', profileId: updated.profiles[0].id });
+              } else {
+                setView({ kind: 'lock' });
+              }
             }}
             onAddProfile={() => setOnboardingOpen(true)}
             onExit={() => setView({ kind: 'lock' })}
@@ -440,6 +487,23 @@ export function App() {
         familySalt={family.id}
         onCreate={handleCreateChild}
         onClose={() => setOnboardingOpen(false)}
+      />
+
+      <ParentPinModal
+        open={pendingPinProfile !== null}
+        childName={pendingPinProfile?.name ?? ''}
+        expectedHash={pendingPinProfile?.settings.parentPinHash}
+        familySalt={family.id}
+        onCancel={() => setPendingPinProfile(null)}
+        onUnlock={() => {
+          const target = pendingPinProfile;
+          setPendingPinProfile(null);
+          if (target) setView({ kind: 'parent', profileId: target.id });
+        }}
+        onForgotPin={() => {
+          setPendingPinProfile(null);
+          setRecoveryGateOpen(true);
+        }}
       />
 
       <ParentalGate

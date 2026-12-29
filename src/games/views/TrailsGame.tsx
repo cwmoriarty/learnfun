@@ -17,6 +17,7 @@ export function TrailsGame({
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
 
   const [nextIndex, setNextIndex] = useState(0);
   const [errors, setErrors] = useState(0);
@@ -24,12 +25,17 @@ export function TrailsGame({
   const [done, setDone] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
     setNextIndex(0);
     setErrors(0);
     setWhisper('');
     setDone(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzle]);
 
   const handleTapNode = (nodeIdx: number) => {
@@ -47,16 +53,18 @@ export function TrailsGame({
       soundEngine.playStep(nodeIdx);
 
       if (updated >= puzzle.nodes.length) {
-        soundEngine.playSuccess();
+        const passed = errors <= 2;
+        if (passed) soundEngine.playSuccess();
+        else soundEngine.playNeutralTryAgain();
         setDone(true);
-        setTimeout(() => {
+        doneTimerRef.current = window.setTimeout(() => {
           onComplete({
-            correct: errors <= 2,
+            correct: passed,
             rtMs: Math.round(now - startRef.current),
             firstMoveMs: Math.round(firstMoveRef.current ?? now - startRef.current),
             attempts: updated + errors,
             hintsUsed: hintLevel,
-            errorType: errors > 2 ? 'order_error' : 'none',
+            errorType: passed ? 'none' : 'order_error',
             meta: {
               mode: puzzle.mode,
               nodeCount: puzzle.nodes.length,
@@ -84,7 +92,7 @@ export function TrailsGame({
           position: 'relative',
           width: '100%',
           maxWidth: 560,
-          height: 330,
+          height: puzzle.nodes.length > 9 ? 360 : 320,
           background: 'var(--surface-raised)',
           border: 'var(--border-width) solid var(--border-strong)',
           borderRadius: 'var(--radius-card)',
@@ -92,7 +100,6 @@ export function TrailsGame({
         role="group"
         aria-label="Trail making board"
       >
-        {/* Connecting trail line — non-scaling-stroke keeps thickness crisp */}
         <svg
           width="100%"
           height="100%"
@@ -139,10 +146,10 @@ export function TrailsGame({
                 left: `${node.xPct}%`,
                 top: `${node.yPct}%`,
                 transform: 'translate(-50%, -50%)',
-                width: 54,
-                height: 54,
-                minBlockSize: 54,
-                minInlineSize: 54,
+                width: 'clamp(44px, 11vw, 54px)',
+                height: 'clamp(44px, 11vw, 54px)',
+                minBlockSize: 44,
+                minInlineSize: 44,
                 padding: 0,
                 borderRadius: isSquare ? '10px' : '50%',
                 background: isVisited
@@ -159,7 +166,7 @@ export function TrailsGame({
                       ? 'var(--piece-blue)'
                       : 'var(--ink)',
                 fontWeight: 600,
-                fontSize: '1rem',
+                fontSize: '0.96rem',
                 boxShadow: highlightHint ? '0 0 0 4px var(--accent-tint)' : 'var(--shadow-sm)',
                 opacity: isVisited ? 0.94 : 1,
               }}

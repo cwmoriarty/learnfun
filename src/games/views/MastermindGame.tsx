@@ -61,6 +61,7 @@ export function MastermindGame({
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
 
   const [history, setHistory] = useState<{ guess: string[]; feedback: MastermindFeedback }[]>([]);
   const [draft, setDraft] = useState<(string | null)[]>(() => Array(puzzle.slots).fill(null));
@@ -68,12 +69,17 @@ export function MastermindGame({
   const [done, setDone] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
     setHistory([]);
     setDraft(Array(puzzle.slots).fill(null));
     setInconsistentCount(0);
     setDone(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzle]);
 
   const placeSymbol = (symId: string) => {
@@ -98,8 +104,14 @@ export function MastermindGame({
     setDraft(next);
   };
 
+  const draftComplete = draft.every((d) => d !== null);
+  const draftConsistent = useMemo(() => {
+    if (!draftComplete || history.length === 0) return true;
+    return isGuessConsistentWithHistory(draft as string[], history);
+  }, [draft, draftComplete, history]);
+
   const submitRow = () => {
-    if (done || draft.some((d) => d === null)) return;
+    if (done || !draftComplete) return;
     const guess = draft as string[];
     const consistent = isGuessConsistentWithHistory(guess, history);
     const nextInconsistent = inconsistentCount + (consistent ? 0 : 1);
@@ -119,7 +131,10 @@ export function MastermindGame({
       else soundEngine.playNeutralTryAgain();
 
       const elapsed = Math.round(performance.now() - startRef.current);
-      setTimeout(() => {
+      const consistencyPct = Math.round(
+        ((nextHistory.length - nextInconsistent) / Math.max(1, nextHistory.length)) * 100
+      );
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
           correct: won,
           rtMs: elapsed,
@@ -135,6 +150,7 @@ export function MastermindGame({
             slots: puzzle.slots,
             rowsUsed: nextHistory.length,
             inconsistentGuesses: nextInconsistent,
+            consistencyPct,
           },
         });
       }, 650);
@@ -143,9 +159,27 @@ export function MastermindGame({
     }
   };
 
+  // Enter submits completed row
+  useEffect(() => {
+    if (done || !draftComplete) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'BUTTON') return;
+        e.preventDefault();
+        submitRow();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, draftComplete, draft, history]);
+
+  const usedInDraft = new Set(draft.filter((d): d is string => d !== null));
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 'var(--space-4)', fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 'var(--space-3)', fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <span aria-hidden="true" style={{ width: 11, height: 11, borderRadius: '50%', background: 'var(--accent)', display: 'inline-block' }} />
           Right piece & spot
@@ -169,24 +203,25 @@ export function MastermindGame({
           padding: 'var(--space-4)',
         }}
       >
-        {/* Secret Row (revealed on completion or slot 1 on hintLevel >= 2) */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 'var(--space-2)',
             paddingBottom: 'var(--space-2)',
             borderBottom: 'var(--border-width) solid var(--border)',
           }}
         >
           <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Secret code</span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
             {puzzle.secret.map((id, i) => (
               <div
                 key={i}
                 style={{
-                  width: 42,
-                  height: 42,
+                  width: 40,
+                  height: 40,
                   borderRadius: 'var(--radius-control)',
                   background: 'var(--surface-tray)',
                   border: '1.5px solid var(--border-strong)',
@@ -196,7 +231,7 @@ export function MastermindGame({
                 }}
               >
                 {done || (hintLevel >= 2 && i === 0) ? (
-                  <CodeToken symbol={symById[id]} size={30} />
+                  <CodeToken symbol={symById[id]} size={28} />
                 ) : (
                   <span style={{ color: 'var(--ink-muted)' }}>?</span>
                 )}
@@ -212,17 +247,18 @@ export function MastermindGame({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 'var(--space-3)',
+              flexWrap: 'wrap',
+              gap: 'var(--space-2)',
               paddingBlock: 4,
             }}
           >
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 6 }}>
               {row.guess.map((id, i) => (
                 <div
                   key={i}
                   style={{
-                    width: 42,
-                    height: 42,
+                    width: 40,
+                    height: 40,
                     borderRadius: 'var(--radius-control)',
                     background: 'var(--surface)',
                     border: '1px solid var(--border)',
@@ -231,7 +267,7 @@ export function MastermindGame({
                     justifyContent: 'center',
                   }}
                 >
-                  <CodeToken symbol={symById[id]} size={30} />
+                  <CodeToken symbol={symById[id]} size={28} />
                 </div>
               ))}
             </div>
@@ -282,19 +318,20 @@ export function MastermindGame({
           </div>
         ))}
 
-        {/* Current Draft Row */}
+        {/* Current Draft Row — wraps cleanly on 375px phones */}
         {!done && (
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 'var(--space-3)',
+              flexWrap: 'wrap',
+              gap: 'var(--space-2)',
               paddingTop: 'var(--space-2)',
               borderTop: 'var(--border-width) dashed var(--border-strong)',
             }}
           >
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 6 }}>
               {draft.map((id, i) => (
                 <button
                   key={i}
@@ -302,22 +339,22 @@ export function MastermindGame({
                   onClick={() => clearSlot(i)}
                   aria-label={id ? `Remove ${symById[id].label} from slot ${i + 1}` : `Empty slot ${i + 1}`}
                   style={{
-                    width: 48,
-                    height: 48,
+                    width: 46,
+                    height: 46,
                     padding: 0,
                     background: id ? 'var(--surface-raised)' : 'var(--accent-tint)',
                     borderStyle: id ? 'solid' : 'dashed',
                     borderColor: 'var(--accent)',
                   }}
                 >
-                  {id ? <CodeToken symbol={symById[id]} size={32} /> : null}
+                  {id ? <CodeToken symbol={symById[id]} size={30} /> : null}
                 </button>
               ))}
             </div>
             <button
               type="button"
               className="btn-primary"
-              disabled={draft.some((d) => d === null)}
+              disabled={!draftComplete}
               onClick={submitRow}
             >
               Check ({history.length + 1}/{puzzle.maxRows})
@@ -326,20 +363,36 @@ export function MastermindGame({
         )}
       </div>
 
+      {/* Logical consistency hint badge when hint active */}
+      {!done && hintLevel >= 1 && draftComplete && history.length > 0 && (
+        <div className={`feedback-banner ${draftConsistent ? 'good' : 'warn'}`} role="status">
+          {draftConsistent ? 'This guess fits all clues above.' : 'Wait — this clashes with an earlier clue.'}
+        </div>
+      )}
+
       {/* Symbol Picker */}
       {!done && (
         <div className="choice-row" role="group" aria-label="Choose code symbols">
-          {puzzle.symbols.map((sym) => (
-            <button
-              key={sym.id}
-              type="button"
-              onClick={() => placeSymbol(sym.id)}
-              aria-label={`Place ${sym.label}`}
-              style={{ width: 58, height: 58, padding: 0 }}
-            >
-              <CodeToken symbol={sym} size={36} />
-            </button>
-          ))}
+          {puzzle.symbols.map((sym) => {
+            const alreadyUsed = !puzzle.allowRepeats && usedInDraft.has(sym.id);
+            return (
+              <button
+                key={sym.id}
+                type="button"
+                onClick={() => placeSymbol(sym.id)}
+                aria-label={`Place ${sym.label}${alreadyUsed ? ' (already in this row)' : ''}`}
+                style={{
+                  width: 56,
+                  height: 56,
+                  padding: 0,
+                  opacity: alreadyUsed ? 0.55 : 1,
+                  borderStyle: alreadyUsed ? 'dashed' : 'solid',
+                }}
+              >
+                <CodeToken symbol={sym} size={34} />
+              </button>
+            );
+          })}
         </div>
       )}
 

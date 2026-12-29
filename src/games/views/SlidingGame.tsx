@@ -21,10 +21,14 @@ const BLOCK_COLOR: Record<SlidingBlock['color'], string> = {
 
 /**
  * Klotski / Rush Hour sliding-block planning puzzle.
- * Supports BOTH smooth drag-to-slide AND accessible 1-tap directional controls (for dyspraxia/keyboard).
+ * - Uses pointer capture for smooth touch dragging past block edges (zero dropped drags).
+ * - Supports 1-tap open-lane gliding + directional buttons + keyboard arrows.
+ * - Consecutive slides on the same block count as 1 logical move (fair for Tap-to-Place).
+ * - Percentage-based square board scales smoothly on 375px iPhones through iPad Pro.
  */
 export function SlidingGame({
   difficulty,
+  tapToPlaceMode,
   hintLevel,
   puzzleSeed,
   onFirstInteract,
@@ -35,9 +39,13 @@ export function SlidingGame({
     [difficulty, puzzleSeed]
   );
 
+  const boardRef = useRef<HTMLDivElement>(null);
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
-  const dragRef = useRef<{ blockId: string; startX: number; startY: number } | null>(null);
+  const lastMovedBlockRef = useRef<string | null>(null);
+  const totalMovesRef = useRef(0);
+  const dragRef = useRef<{ blockId: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
 
   const [blocks, setBlocks] = useState<SlidingBlock[]>(() => puzzle.blocks);
   const [selectedId, setSelectedId] = useState<string>('t');
@@ -45,12 +53,19 @@ export function SlidingGame({
   const [solved, setSolved] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
+    lastMovedBlockRef.current = null;
+    totalMovesRef.current = 0;
     setBlocks(puzzle.blocks);
     setSelectedId('t');
     setMoves(0);
     setSolved(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzle]);
 
   const liveHint = useMemo(() => {
@@ -70,7 +85,11 @@ export function SlidingGame({
     }
 
     const nextBlocks = applySlidingMove(blocks, blockId, delta);
-    const nextMoves = moves + 1;
+    const incremented = lastMovedBlockRef.current !== blockId;
+    const nextMoves = incremented ? moves + 1 : Math.max(1, moves);
+    if (incremented) totalMovesRef.current += 1;
+    lastMovedBlockRef.current = blockId;
+
     setBlocks(nextBlocks);
     setSelectedId(blockId);
     setMoves(nextMoves);
@@ -79,28 +98,103 @@ export function SlidingGame({
     if (isSlidingSolved(puzzle.size, nextBlocks)) {
       soundEngine.playSuccess();
       setSolved(true);
-      const excess = Math.max(0, nextMoves - puzzle.optimalMoves);
-      setTimeout(() => {
+      const honestTotal = Math.max(nextMoves, totalMovesRef.current);
+      const excess = Math.max(0, honestTotal - puzzle.optimalMoves);
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
           correct: true,
           rtMs: Math.round(now - startRef.current),
           firstMoveMs: Math.round(firstMoveRef.current ?? now - startRef.current),
-          attempts: nextMoves,
+          attempts: honestTotal,
           hintsUsed: hintLevel,
           errorType: excess > 6 ? 'excess_moves' : 'none',
           meta: {
             boardSize: puzzle.size,
             optimalMoves: puzzle.optimalMoves,
-            movesMade: nextMoves,
+            movesMade: honestTotal,
           },
         });
       }, 450);
     }
   };
 
-  const cellPx = puzzle.size === 4 ? 68 : puzzle.size === 5 ? 58 : 50;
-  const boardPx = puzzle.size * cellPx;
   const selectedBlock = blocks.find((b) => b.id === selectedId) ?? blocks[0];
+
+  // Keyboard arrow support for selected block
+  useEffect(() => {
+    if (solved || !selectedBlock) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (selectedBlock.orientation === 'h') {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          tryMove(selectedBlock.id, -1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          tryMove(selectedBlock.id, 1);
+        }
+      } else {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          tryMove(selectedBlock.id, -1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          tryMove(selectedBlock.id, 1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solved, selectedBlock, blocks]);
+
+  // Open lane targets for the selected block so children can tap any open cell to glide there
+  const laneTargets = useMemo(() => {
+    if (!selectedBlock || solved || !tapToPlaceMode) return [];
+    const targets: { row: number; col: number; delta: number }[] = [];
+    for (const dir of [-1, 1]) {
+      for (let dist = 1; dist < puzzle.size; dist++) {
+        const delta = dir * dist;
+        if (!canSlideBlock(puzzle.size, blocks, selectedBlock.id, delta)) break;
+        const row =
+          selectedBlock.orientation === 'v'
+            ? dir > 0
+              ? selectedBlock.row + selectedBlock.length - 1 + dist
+              : selectedBlock.row - dist
+            : selectedBlock.row;
+        const col =
+          selectedBlock.orientation === 'h'
+            ? dir > 0
+              ? selectedBlock.col + selectedBlock.length - 1 + dist
+              : selectedBlock.col - dist
+            : selectedBlock.col;
+        targets.push({ row, col, delta });
+      }
+    }
+    return targets;
+  }, [selectedBlock, solved, tapToPlaceMode, puzzle.size, blocks]);
+
+  // Compute exact hint destination cell for hintLevel >= 2
+  const hintDestCell = useMemo(() => {
+    if (hintLevel < 2 || !liveHint) return null;
+    const b = blocks.find((x) => x.id === liveHint.blockId);
+    if (!b) return null;
+    const row =
+      b.orientation === 'v'
+        ? liveHint.delta > 0
+          ? b.row + b.length - 1 + liveHint.delta
+          : b.row + liveHint.delta
+        : b.row;
+    const col =
+      b.orientation === 'h'
+        ? liveHint.delta > 0
+          ? b.col + b.length - 1 + liveHint.delta
+          : b.col + liveHint.delta
+        : b.col;
+    return { row, col };
+  }, [hintLevel, liveHint, blocks]);
+
+  const cellPct = 100 / puzzle.size;
+  const maxBoardPx = puzzle.size === 4 ? 276 : puzzle.size === 5 ? 294 : 306;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
@@ -108,28 +202,19 @@ export function SlidingGame({
         Move red out the side · {moves} moves (best {puzzle.optimalMoves})
       </div>
 
-      <div style={{ position: 'relative', display: 'inline-block', paddingRight: 18 }}>
-        {/* Exit notch marker */}
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            right: 0,
-            top: 10 + puzzle.exitRow * cellPx + cellPx * 0.25,
-            width: 18,
-            height: cellPx * 0.5,
-            borderRadius: '0 6px 6px 0',
-            background: 'var(--piece-red)',
-            opacity: 0.85,
-          }}
-        />
-
+      <div
+        style={{
+          position: 'relative',
+          width: `min(100%, ${maxBoardPx + 28}px)`,
+          paddingRight: 16,
+        }}
+      >
         <div
           style={{
             position: 'relative',
-            width: boardPx + 20,
-            height: boardPx + 20,
-            padding: 10,
+            width: '100%',
+            aspectRatio: '1 / 1',
+            padding: 8,
             background: 'var(--surface-tray)',
             border: '2px solid var(--surface-tray-edge)',
             borderRadius: 'var(--radius-card)',
@@ -138,26 +223,71 @@ export function SlidingGame({
           role="group"
           aria-label="Sliding block board"
         >
-          {/* Recessed grid guide */}
           <div
+            ref={boardRef}
             style={{
               position: 'relative',
-              width: boardPx,
-              height: boardPx,
+              width: '100%',
+              height: '100%',
               background: 'var(--surface)',
               borderRadius: 8,
               backgroundImage:
                 'linear-gradient(90deg, var(--border) 1px, transparent 1px), linear-gradient(var(--border) 1px, transparent 1px)',
-              backgroundSize: `${cellPx}px ${cellPx}px`,
+              backgroundSize: `${cellPct}% ${cellPct}%`,
             }}
           >
+            {/* Pixel-aligned red exit notch centered on exitRow */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                right: -24,
+                top: `${(puzzle.exitRow + 0.25) * cellPct}%`,
+                width: 14,
+                height: `${cellPct * 0.5}%`,
+                borderRadius: '0 6px 6px 0',
+                background: 'var(--piece-red)',
+                opacity: 0.9,
+                pointerEvents: 'none',
+              }}
+            />
+            {/* Tap-to-glide open lane targets for selected block */}
+            {laneTargets.map((t) => {
+              const isExactHint =
+                hintDestCell &&
+                liveHint?.blockId === selectedBlock.id &&
+                hintDestCell.row === t.row &&
+                hintDestCell.col === t.col;
+              return (
+                <button
+                  key={`lane-${t.row}-${t.col}`}
+                  type="button"
+                  onClick={() => tryMove(selectedBlock.id, t.delta)}
+                  aria-label={`Glide ${selectedBlock.isTarget ? 'red' : selectedBlock.color} block to row ${t.row + 1} column ${t.col + 1}`}
+                  style={{
+                    position: 'absolute',
+                    left: `calc(${t.col * cellPct}% + 3px)`,
+                    top: `calc(${t.row * cellPct}% + 3px)`,
+                    width: `calc(${cellPct}% - 6px)`,
+                    height: `calc(${cellPct}% - 6px)`,
+                    minBlockSize: 0,
+                    minInlineSize: 0,
+                    padding: 0,
+                    borderRadius: 8,
+                    background: isExactHint ? 'var(--good-tint)' : 'var(--accent-tint)',
+                    border: isExactHint ? '2.5px solid var(--accent)' : '1.5px dashed var(--accent)',
+                    boxShadow: 'none',
+                    zIndex: 1,
+                  }}
+                />
+              );
+            })}
+
             {blocks.map((block) => {
               const isSelected = block.id === selectedId;
               const isHint = liveHint?.blockId === block.id;
-              const w = (block.orientation === 'h' ? block.length : 1) * cellPx - 6;
-              const h = (block.orientation === 'v' ? block.length : 1) * cellPx - 6;
-              const left = block.col * cellPx + 3;
-              const top = block.row * cellPx + 3;
+              const wPct = (block.orientation === 'h' ? block.length : 1) * cellPct;
+              const hPct = (block.orientation === 'v' ? block.length : 1) * cellPct;
 
               return (
                 <button
@@ -165,21 +295,34 @@ export function SlidingGame({
                   type="button"
                   disabled={solved}
                   onClick={() => {
+                    if (dragRef.current?.moved) return;
                     soundEngine.playTap();
                     setSelectedId(block.id);
                   }}
                   onPointerDown={(e) => {
+                    if (e.button !== 0 || solved) return;
                     setSelectedId(block.id);
-                    dragRef.current = { blockId: block.id, startX: e.clientX, startY: e.clientY };
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    dragRef.current = {
+                      blockId: block.id,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      moved: false,
+                    };
                   }}
                   onPointerUp={(e) => {
                     const drag = dragRef.current;
-                    dragRef.current = null;
-                    if (!drag || drag.blockId !== block.id) return;
+                    if (!drag || drag.blockId !== block.id) {
+                      dragRef.current = null;
+                      return;
+                    }
+                    const boardWidth = boardRef.current?.getBoundingClientRect().width ?? 280;
+                    const cellPx = boardWidth / puzzle.size;
                     const dx = e.clientX - drag.startX;
                     const dy = e.clientY - drag.startY;
                     const primary = block.orientation === 'h' ? dx : dy;
-                    if (Math.abs(primary) >= cellPx * 0.4) {
+                    if (Math.abs(primary) >= cellPx * 0.35) {
+                      drag.moved = true;
                       const steps = Math.max(1, Math.round(Math.abs(primary) / cellPx));
                       const dir = primary > 0 ? 1 : -1;
                       for (let s = steps; s >= 1; s--) {
@@ -189,23 +332,34 @@ export function SlidingGame({
                         }
                       }
                     }
+                    window.setTimeout(() => {
+                      dragRef.current = null;
+                    }, 0);
                   }}
-                  aria-label={`${block.isTarget ? 'Target red' : block.color} ${block.orientation === 'h' ? 'horizontal' : 'vertical'} block`}
+                  onPointerCancel={() => {
+                    dragRef.current = null;
+                  }}
+                  aria-label={`${block.isTarget ? 'Target red' : block.color} ${block.orientation === 'h' ? 'horizontal' : 'vertical'} block at row ${block.row + 1} column ${block.col + 1}`}
                   style={{
                     position: 'absolute',
-                    left,
-                    top,
-                    width: w,
-                    height: h,
+                    zIndex: 2,
+                    left: `calc(${block.col * cellPct}% + 2.5px)`,
+                    top: `calc(${block.row * cellPct}% + 2.5px)`,
+                    width: `calc(${wPct}% - 5px)`,
+                    height: `calc(${hPct}% - 5px)`,
                     minBlockSize: 0,
                     minInlineSize: 0,
                     padding: 0,
-                    borderRadius: 10,
+                    borderRadius: 9,
                     background: BLOCK_COLOR[block.color],
                     border: isSelected || isHint ? '3px solid var(--ink)' : '1.5px solid rgba(0,0,0,0.28)',
                     boxShadow: isHint ? '0 0 0 3px var(--accent-tint)' : 'var(--shadow-sm)',
                     color: '#ffffff',
                     fontWeight: 600,
+                    cursor: 'grab',
+                    touchAction: 'none',
+                    WebkitUserSelect: 'none',
+                    userSelect: 'none',
                     transition: 'left 150ms var(--ease-standard), top 150ms var(--ease-standard)',
                   }}
                 >
@@ -260,6 +414,7 @@ export function SlidingGame({
           disabled={solved || moves === 0}
           onClick={() => {
             soundEngine.playTap();
+            lastMovedBlockRef.current = null;
             setBlocks(puzzle.blocks);
             setMoves(0);
           }}

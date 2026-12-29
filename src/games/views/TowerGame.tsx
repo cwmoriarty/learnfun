@@ -16,6 +16,7 @@ const BEAD_FILL: Record<BeadColor, string> = {
   red: 'var(--piece-red)',
   blue: 'var(--piece-blue)',
   yellow: 'var(--piece-yellow)',
+  green: 'var(--piece-green)',
 };
 
 function BeadGraphic({ color, lifted = false }: { color: BeadColor; lifted?: boolean }) {
@@ -35,6 +36,7 @@ function BeadGraphic({ color, lifted = false }: { color: BeadColor; lifted?: boo
       {color === 'red' && <circle cx="21" cy="21" r="5" fill="#fffdf6" />}
       {color === 'blue' && <rect x="16" y="16" width="10" height="10" rx="1.5" fill="#fffdf6" />}
       {color === 'yellow' && <polygon points="21,14 27,26 15,26" fill="#fffdf6" />}
+      {color === 'green' && <polygon points="21,13 28,21 21,29 14,21" fill="#fffdf6" />}
     </svg>
   );
 }
@@ -58,10 +60,10 @@ function PegRack({
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(3, minmax(76px, 92px))',
-        gap: 'var(--space-3)',
+        gridTemplateColumns: 'repeat(3, minmax(72px, 90px))',
+        gap: 'var(--space-2)',
         alignItems: 'end',
-        padding: 'var(--space-4) var(--space-4) var(--space-3)',
+        padding: 'var(--space-4) var(--space-3) var(--space-3)',
         background: 'var(--surface-raised)',
         borderRadius: 'var(--radius-card)',
         border: 'var(--border-width) solid var(--border-strong)',
@@ -72,6 +74,8 @@ function PegRack({
         const beads = state[pegIdx];
         const pegHeight = cap * 46 + 18;
         const isSelected = selectedPeg === pegIdx;
+        const isValidDest =
+          interactive && selectedPeg !== null && selectedPeg !== pegIdx && beads.length < cap;
         const isHint = hintFrom === pegIdx || hintTo === pegIdx;
 
         const inner = (
@@ -86,7 +90,6 @@ function PegRack({
               justifyContent: 'flex-end',
             }}
           >
-            {/* Vertical wooden dowel */}
             <div
               style={{
                 position: 'absolute',
@@ -98,7 +101,6 @@ function PegRack({
                 border: '1.5px solid var(--ink)',
               }}
             />
-            {/* Stacked beads bottom-up */}
             <div
               style={{
                 position: 'relative',
@@ -121,9 +123,15 @@ function PegRack({
           </div>
         );
 
+        const beadDesc = beads.length > 0 ? `: ${beads.join(', ')} from bottom to top` : ', empty';
+
         if (!interactive) {
           return (
-            <div key={pegIdx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+            <div
+              key={pegIdx}
+              style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}
+              aria-label={`Goal peg ${pegIdx + 1}, ${beads.length} of ${cap}${beadDesc}`}
+            >
               {inner}
               <div style={{ width: '100%', height: 8, borderRadius: 4, background: 'var(--surface-tray-edge)' }} />
             </div>
@@ -135,15 +143,22 @@ function PegRack({
             key={pegIdx}
             type="button"
             onClick={() => onTapPeg?.(pegIdx)}
-            aria-label={`Peg ${pegIdx + 1}, holds ${beads.length} of ${cap} beads`}
+            aria-label={`Peg ${pegIdx + 1}, holds ${beads.length} of ${cap} beads${beadDesc}${isValidDest ? '. Tap to place lifted bead here.' : ''}`}
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               gap: 4,
               padding: 'var(--space-2)',
-              borderColor: isSelected || isHint ? 'var(--accent)' : 'var(--border)',
-              background: isSelected ? 'var(--accent-tint)' : 'var(--surface)',
+              borderStyle: isValidDest && !isHint ? 'dashed' : 'solid',
+              borderWidth: isSelected || isHint || isValidDest ? 2 : 1,
+              borderColor:
+                isSelected || isHint || isValidDest ? 'var(--accent)' : 'var(--border)',
+              background: isSelected
+                ? 'var(--accent-tint)'
+                : isValidDest
+                  ? 'var(--surface-subtle)'
+                  : 'var(--surface)',
             }}
           >
             {inner}
@@ -171,6 +186,8 @@ export function TowerGame({
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const cumulativeMovesRef = useRef(0);
+  const doneTimerRef = useRef<number | null>(null);
 
   const [state, setState] = useState<TowerState>(() => cloneTower(puzzle.start));
   const [selectedPeg, setSelectedPeg] = useState<0 | 1 | 2 | null>(null);
@@ -179,13 +196,19 @@ export function TowerGame({
   const [solved, setSolved] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
+    cumulativeMovesRef.current = 0;
     setState(cloneTower(puzzle.start));
     setSelectedPeg(null);
     setMovesMade(0);
     setRuleViolations(0);
     setSolved(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzle]);
 
   const optimalHint = useMemo(() => {
@@ -227,28 +250,34 @@ export function TowerGame({
     }
 
     const nextMoves = movesMade + 1;
+    cumulativeMovesRef.current += 1;
     soundEngine.playStep(nextMoves);
     setState(next);
     setMovesMade(nextMoves);
     setSelectedPeg(null);
 
     if (serializeTower(next) === serializeTower(puzzle.goal)) {
-      soundEngine.playSuccess();
+      const honestMoves = Math.max(nextMoves, cumulativeMovesRef.current);
+      const excessMoves = Math.max(0, honestMoves - puzzle.optimalMoves);
+      const passed = excessMoves <= 2;
+      if (passed) soundEngine.playSuccess();
+      else soundEngine.playNeutralTryAgain();
+
       setSolved(true);
-      const excessMoves = Math.max(0, nextMoves - puzzle.optimalMoves);
-      setTimeout(() => {
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
-          correct: excessMoves <= 2,
+          correct: passed,
           rtMs: Math.round(now - startRef.current),
           firstMoveMs: Math.round(firstMoveRef.current ?? now - startRef.current),
-          attempts: nextMoves,
+          attempts: honestMoves,
           hintsUsed: hintLevel,
           errorType: excessMoves > 2 ? 'excess_moves' : ruleViolations > 0 ? 'rule_violation' : 'none',
           meta: {
             optimalMoves: puzzle.optimalMoves,
-            movesMade: nextMoves,
+            movesMade: honestMoves,
             excessMoves,
             ruleViolations,
+            beadCount: puzzle.beadCount,
           },
         });
       }, 450);
@@ -263,7 +292,7 @@ export function TowerGame({
           flexWrap: 'wrap',
           justifyContent: 'center',
           alignItems: 'flex-start',
-          gap: 'var(--space-6)',
+          gap: 'var(--space-5)',
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>

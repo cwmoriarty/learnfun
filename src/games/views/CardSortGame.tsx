@@ -21,6 +21,28 @@ const REFERENCE_CARDS: SortCard[] = [
   { color: 'yellow', shape: 'star', count: 4 },
 ];
 
+// Precompute all strictly unambiguous WCST cards (every attribute matches a DIFFERENT reference pile)
+const UNAMBIGUOUS_CARDS: SortCard[] = (() => {
+  const colors: CardColor[] = ['red', 'green', 'blue', 'yellow'];
+  const shapes: CardShape[] = ['circle', 'triangle', 'square', 'star'];
+  const counts: (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
+  const out: SortCard[] = [];
+  for (const color of colors) {
+    for (const shape of shapes) {
+      for (const count of counts) {
+        const doubleMatches = REFERENCE_CARDS.some(
+          (ref) =>
+            (ref.color === color && ref.shape === shape) ||
+            (ref.color === color && ref.count === count) ||
+            (ref.shape === shape && ref.count === count)
+        );
+        if (!doubleMatches) out.push({ color, shape, count });
+      }
+    }
+  }
+  return out;
+})();
+
 const COLOR_VAR: Record<CardColor, string> = {
   red: 'var(--piece-red)',
   blue: 'var(--piece-blue)',
@@ -53,7 +75,7 @@ function CardFace({ card, compact = false }: { card: SortCard; compact?: boolean
   const r = card.count === 1 ? 15 : card.count === 2 ? 12 : 10;
 
   return (
-    <svg width={compact ? 68 : 88} height={compact ? 82 : 106} viewBox="0 0 80 96" aria-hidden="true">
+    <svg width={compact ? 64 : 88} height={compact ? 78 : 106} viewBox="0 0 80 96" aria-hidden="true">
       {coords.map(([cx, cy], idx) => (
         <g key={idx}>
           {card.shape === 'circle' && (
@@ -96,11 +118,13 @@ function CardFace({ card, compact = false }: { card: SortCard; compact?: boolean
 }
 
 /**
- * Dimensional Change Card Sort (ages 4–6 explicit rule switch) transitioning smoothly
- * into classic Wisconsin Card Sorting Test (ages 7–10+ hidden rule discovery & shift).
+ * Dimensional Change Card Sort (ages 4–6 explicit rule switch with visual & voice cue)
+ * transitioning smoothly into classic Wisconsin Card Sorting Test (ages 7–10+ hidden rule shift).
+ * Properly excuses the first discovery trial after an unannounced WCST rule shift from perseveration.
  */
 export function CardSortGame({
   difficulty,
+  voiceNarration,
   hintLevel,
   puzzleSeed,
   onFirstInteract,
@@ -111,53 +135,34 @@ export function CardSortGame({
 
   const deck = useMemo(() => {
     const rng = mulberry32(puzzleSeed * 6299 + difficulty * 19);
-    const colors: CardColor[] = ['red', 'green', 'blue', 'yellow'];
-    const shapes: CardShape[] = ['circle', 'triangle', 'square', 'star'];
-    const counts: (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
-
-    const cards: SortCard[] = [];
-    for (let i = 0; i < totalCards; i++) {
-      // Avoid unambiguous triple-match cards so rule-switching truly tests cognitive flexibility!
-      let c = pickOne(rng, colors);
-      let s = pickOne(rng, shapes);
-      let n = pickOne(rng, counts);
-      let guard = 0;
-      while (
-        guard < 20 &&
-        REFERENCE_CARDS.some(
-          (ref) =>
-            (ref.color === c && ref.shape === s) ||
-            (ref.color === c && ref.count === n) ||
-            (ref.shape === s && ref.count === n)
-        )
-      ) {
-        c = pickOne(rng, colors);
-        s = pickOne(rng, shapes);
-        n = pickOne(rng, counts);
-        guard++;
-      }
-      cards.push({ color: c, shape: s, count: n });
-    }
-    return cards;
+    return Array.from({ length: totalCards }, () => pickOne(rng, UNAMBIGUOUS_CARDS));
   }, [difficulty, puzzleSeed, totalCards]);
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const totalTapsRef = useRef(0);
+  const justShiftedSilentlyRef = useRef(false);
+  const doneTimerRef = useRef<number | null>(null);
 
   const [cardIdx, setCardIdx] = useState(0);
-  const [rule, setRule] = useState<SortRule>('color');
+  const [rule, setRule] = useState<SortRule>(() => (puzzleSeed % 2 === 0 ? 'color' : 'shape'));
   const [prevRule, setPrevRule] = useState<SortRule | null>(null);
   const [streakInRule, setStreakInRule] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [perseverativeErrors, setPerseverativeErrors] = useState(0);
   const [setLossErrors, setSetLossErrors] = useState(0);
+  const [ruleSwitchedNotice, setRuleSwitchedNotice] = useState(false);
   const [wrongPilesThisCard, setWrongPilesThisCard] = useState<Set<number>>(new Set());
   const [feedback, setFeedback] = useState<'none' | 'match' | 'shift'>('none');
   const [done, setDone] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
+    totalTapsRef.current = 0;
+    justShiftedSilentlyRef.current = false;
     setCardIdx(0);
     setRule(puzzleSeed % 2 === 0 ? 'color' : 'shape');
     setPrevRule(null);
@@ -165,9 +170,13 @@ export function CardSortGame({
     setCorrectCount(0);
     setPerseverativeErrors(0);
     setSetLossErrors(0);
+    setRuleSwitchedNotice(false);
     setWrongPilesThisCard(new Set());
     setFeedback('none');
     setDone(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzleSeed, difficulty]);
 
   const activeCard = deck[Math.min(cardIdx, deck.length - 1)];
@@ -182,6 +191,7 @@ export function CardSortGame({
       firstMoveRef.current = now - startRef.current;
       onFirstInteract?.();
     }
+    totalTapsRef.current += 1;
 
     const ref = REFERENCE_CARDS[refIdx];
     const isCorrect = matchesRule(activeCard, ref, rule);
@@ -192,7 +202,13 @@ export function CardSortGame({
       setFeedback('shift');
       if (firstTryOnCard) {
         if (prevRule && matchesRule(activeCard, ref, prevRule)) {
-          setPerseverativeErrors((p) => p + 1);
+          // Standard WCST scoring: first card immediately after an unannounced shift is
+          // a legitimate discovery probe, NOT a perseverative error!
+          if (hiddenRuleMode && justShiftedSilentlyRef.current) {
+            justShiftedSilentlyRef.current = false;
+          } else {
+            setPerseverativeErrors((p) => p + 1);
+          }
         } else if (streakInRule >= 2) {
           setSetLossErrors((s) => s + 1);
         }
@@ -206,23 +222,31 @@ export function CardSortGame({
       return;
     }
 
+    justShiftedSilentlyRef.current = false;
     soundEngine.playStep(cardIdx);
     const nextCorrect = correctCount + (firstTryOnCard ? 1 : 0);
     let nextRule = rule;
     let nextPrevRule = prevRule;
     let nextStreak = firstTryOnCard ? streakInRule + 1 : 1;
+    let shiftedNow = false;
 
     setFeedback('match');
 
-    // Shift rule midway (explicit in DCCS, silent in WCST)
-    const shiftAt = difficulty <= 3 ? 3 : 4;
-    if (nextStreak >= shiftAt && cardIdx < totalCards - 2) {
+    const shiftAt = 3;
+    if (nextStreak >= shiftAt && cardIdx < totalCards - 1) {
       const order: SortRule[] = difficulty >= 7 ? ['color', 'shape', 'count'] : ['color', 'shape'];
       nextPrevRule = rule;
       nextRule = order[(order.indexOf(rule) + 1) % order.length];
       nextStreak = 0;
+      shiftedNow = true;
+      if (hiddenRuleMode) {
+        justShiftedSilentlyRef.current = true;
+      } else if (voiceNarration) {
+        soundEngine.speak(`New rule: match by ${nextRule}`);
+      }
     }
 
+    setRuleSwitchedNotice(shiftedNow && !hiddenRuleMode);
     setCorrectCount(nextCorrect);
     setRule(nextRule);
     setPrevRule(nextPrevRule);
@@ -232,19 +256,23 @@ export function CardSortGame({
     if (cardIdx + 1 >= totalCards) {
       setDone(true);
       const acc = nextCorrect / totalCards;
-      setTimeout(() => {
+      const passed = acc >= 0.62;
+      if (passed) soundEngine.playSuccess();
+      else soundEngine.playNeutralTryAgain();
+
+      doneTimerRef.current = window.setTimeout(() => {
         onComplete({
-          correct: acc >= 0.62,
+          correct: passed,
           rtMs: Math.round(now - startRef.current),
           firstMoveMs: Math.round(firstMoveRef.current ?? now - startRef.current),
-          attempts: totalCards,
+          attempts: totalTapsRef.current,
           hintsUsed: hintLevel,
           errorType:
             perseverativeErrors >= 2
               ? 'perseverative'
               : setLossErrors >= 2
                 ? 'set_loss'
-                : acc >= 0.62
+                : passed
                   ? 'none'
                   : 'incomplete',
           meta: {
@@ -268,12 +296,17 @@ export function CardSortGame({
           Card {Math.min(cardIdx + 1, totalCards)} of {totalCards}
         </span>
         {(!hiddenRuleMode || hintLevel >= 1) && (
-          <span className="feedback-banner neutral" style={{ minBlockSize: 32, paddingBlock: 4 }}>
+          <span
+            className={`feedback-banner ${ruleSwitchedNotice ? 'warn' : 'neutral'}`}
+            style={{ minBlockSize: 34, paddingBlock: 4 }}
+            role="status"
+          >
+            {ruleSwitchedNotice ? 'Rule changed! ' : ''}
             Match by: <strong style={{ fontWeight: 600 }}>{rule}</strong>
           </span>
         )}
         {hiddenRuleMode && hintLevel === 0 && (
-          <span className="feedback-banner neutral" style={{ minBlockSize: 32, paddingBlock: 4 }}>
+          <span className="feedback-banner neutral" style={{ minBlockSize: 34, paddingBlock: 4 }}>
             {difficulty >= 7
               ? 'Find the rule: color, shape, or count'
               : 'Find the rule: color or shape'}
@@ -293,7 +326,7 @@ export function CardSortGame({
             style={{
               padding: 'var(--space-2)',
               height: 'auto',
-              minWidth: 88,
+              minWidth: 78,
               borderRadius: 'var(--radius-tile)',
               background: 'var(--surface-raised)',
               opacity: wrongPilesThisCard.has(idx) ? 0.35 : 1,

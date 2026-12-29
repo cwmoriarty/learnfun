@@ -1,6 +1,6 @@
 import { mulberry32, pickOne } from './rng';
 
-export type BeadColor = 'red' | 'blue' | 'yellow';
+export type BeadColor = 'red' | 'blue' | 'yellow' | 'green';
 /** Three pegs with classic Tower of London capacities: [3, 2, 1] */
 export type TowerState = [BeadColor[], BeadColor[], BeadColor[]];
 
@@ -16,6 +16,7 @@ export interface TowerPuzzle {
   goal: TowerState;
   optimalMoves: number;
   optimalPath: TowerMove[];
+  beadCount: 3 | 4;
 }
 
 export function serializeTower(state: TowerState): string {
@@ -36,7 +37,7 @@ export function applyTowerMove(state: TowerState, move: TowerMove): TowerState |
   return next;
 }
 
-/** Exact BFS shortest-path solver for Tower of London */
+/** Exact BFS shortest-path solver for Tower of London (3-bead and 4-bead) */
 export function solveTowerBFS(start: TowerState, goal: TowerState): TowerMove[] {
   const startKey = serializeTower(start);
   const goalKey = serializeTower(goal);
@@ -45,8 +46,9 @@ export function solveTowerBFS(start: TowerState, goal: TowerState): TowerMove[] 
   const queue: { state: TowerState; path: TowerMove[] }[] = [{ state: start, path: [] }];
   const visited = new Set<string>([startKey]);
 
-  while (queue.length > 0) {
-    const current = queue.shift()!;
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++];
     for (let from = 0 as 0 | 1 | 2; from < 3; from = (from + 1) as 0 | 1 | 2) {
       for (let to = 0 as 0 | 1 | 2; to < 3; to = (to + 1) as 0 | 1 | 2) {
         if (from === to) continue;
@@ -69,8 +71,9 @@ function enumerateReachable(start: TowerState): { state: TowerState; path: Tower
   const queue: { state: TowerState; path: TowerMove[] }[] = [{ state: start, path: [] }];
   const visited = new Set<string>([serializeTower(start)]);
 
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
     results.push(cur);
     for (let from = 0 as 0 | 1 | 2; from < 3; from = (from + 1) as 0 | 1 | 2) {
       for (let to = 0 as 0 | 1 | 2; to < 3; to = (to + 1) as 0 | 1 | 2) {
@@ -87,7 +90,7 @@ function enumerateReachable(start: TowerState): { state: TowerState; path: Tower
   return results;
 }
 
-const CANONICAL_STARTS: TowerState[] = [
+const CANONICAL_STARTS_3: TowerState[] = [
   [['red', 'blue'], ['yellow'], []],
   [['yellow', 'red'], ['blue'], []],
   [['blue'], ['red'], ['yellow']],
@@ -95,9 +98,16 @@ const CANONICAL_STARTS: TowerState[] = [
   [['blue', 'yellow'], [], ['red']],
 ];
 
+const CANONICAL_STARTS_4: TowerState[] = [
+  [['red', 'blue', 'green'], ['yellow'], []],
+  [['yellow', 'red'], ['blue', 'green'], []],
+  [['green', 'blue'], ['red'], ['yellow']],
+  [['blue', 'yellow', 'red'], [], ['green']],
+];
+
 export function generateTowerPuzzle(difficulty: number, seed: number): TowerPuzzle {
   const rng = mulberry32(seed * 4871 + difficulty * 53);
-  // Map difficulty 1..10 to exact optimal move count 1..6
+  const useFourBeads = difficulty >= 9;
   const targetMoves =
     difficulty <= 1
       ? 1
@@ -109,9 +119,11 @@ export function generateTowerPuzzle(difficulty: number, seed: number): TowerPuzz
             ? 4
             : difficulty <= 8
               ? 5
-              : 6;
+              : difficulty === 9
+                ? 5
+                : 6;
 
-  const start = cloneTower(pickOne(rng, CANONICAL_STARTS));
+  const start = cloneTower(pickOne(rng, useFourBeads ? CANONICAL_STARTS_4 : CANONICAL_STARTS_3));
   const reachable = enumerateReachable(start);
   const matching = reachable.filter((r) => r.path.length === targetMoves);
   const pool =
@@ -125,5 +137,6 @@ export function generateTowerPuzzle(difficulty: number, seed: number): TowerPuzz
     goal: chosen.state,
     optimalMoves: chosen.path.length,
     optimalPath: chosen.path,
+    beadCount: useFourBeads ? 4 : 3,
   };
 }

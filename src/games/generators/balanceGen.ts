@@ -26,6 +26,7 @@ function calcTorque(pegs: PegWeights[]): number {
 
 /**
  * Generates classical Siegler (1976) Balance Scale problems spanning Rules I–IV.
+ * Sides are randomized across all tiers to prevent directional response bias.
  */
 export function generateBalancePuzzle(difficulty: number, seed: number): BalancePuzzle {
   const rng = mulberry32(seed * 6151 + difficulty * 97);
@@ -61,18 +62,12 @@ export function generateBalancePuzzle(difficulty: number, seed: number): Balance
     const wBig = wSmall + randInt(rng, 1, 2);
     const dShort = randInt(rng, 1, 2);
     const dFar = randInt(rng, dShort + 1, pegCount);
-    if (rng() < 0.5) {
-      left = [{ distance: dShort, count: wBig }];
-      right = [{ distance: dFar, count: wSmall }];
-    } else {
-      left = [{ distance: dFar, count: wSmall }];
-      right = [{ distance: dShort, count: wBig }];
-    }
+    left = [{ distance: dShort, count: wBig }];
+    right = [{ distance: dFar, count: wSmall }];
   } else {
     // Rule IV: True proportional torque (including exact conflict-balance and multi-peg sums)
     stage = 'rule_4_torque';
     if (rng() < 0.35) {
-      // Exact conflict balance, e.g. 2x3 = 3x2 or 2x4 = 4x2 or 1x4 = 2x2
       const pairs: [number, number, number, number][] = [
         [2, 3, 3, 2],
         [2, 4, 4, 2],
@@ -84,7 +79,6 @@ export function generateBalancePuzzle(difficulty: number, seed: number): Balance
       left = [{ distance: ld, count: lw }];
       right = [{ distance: rd, count: rw }];
     } else if (difficulty >= 9 && rng() < 0.5) {
-      // Multi-peg sum on one side vs single peg on the other
       const ld1 = randInt(rng, 1, 2);
       const ld2 = randInt(rng, 3, pegCount);
       left = [
@@ -93,7 +87,6 @@ export function generateBalancePuzzle(difficulty: number, seed: number): Balance
       ];
       right = [{ distance: randInt(rng, 2, pegCount), count: randInt(rng, 2, 4) }];
     } else {
-      // Close torque conflict (difference of 1..3)
       const lw = randInt(rng, 2, 5);
       const ld = randInt(rng, 1, 3);
       const rw = randInt(rng, 1, lw - 1);
@@ -101,6 +94,13 @@ export function generateBalancePuzzle(difficulty: number, seed: number): Balance
       left = [{ distance: ld, count: lw }];
       right = [{ distance: rd, count: rw }];
     }
+  }
+
+  // Randomize left/right orientation so higher tiers never skew toward left dips
+  if (rng() < 0.5) {
+    const tmp = left;
+    left = right;
+    right = tmp;
   }
 
   const leftTorque = calcTorque(left);

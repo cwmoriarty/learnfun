@@ -27,7 +27,9 @@ const COUNTS: (1 | 2 | 3)[] = [1, 2, 3];
 const ROTATIONS: (0 | 90 | 180 | 270)[] = [0, 90, 180, 270];
 
 export function cellKey(c: MatrixCellSpec): string {
-  return `${c.shape}|${c.color}|${c.fill}|${c.count}|${c.rotation}`;
+  // Rotation is only visually observable on asymmetric shapes (triangle)
+  const effectiveRot = c.shape === 'triangle' ? c.rotation : 0;
+  return `${c.shape}|${c.color}|${c.fill}|${c.count}|${effectiveRot}`;
 }
 
 export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPuzzle {
@@ -39,6 +41,9 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
 
   const grid: MatrixCellSpec[] = [];
   let ruleSummary = '';
+  let variesFill = false;
+  let variesCount = false;
+  let variesRotation = false;
 
   if (size === 2) {
     if (difficulty <= 2) {
@@ -59,6 +64,8 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
       ruleSummary = 'Each row shares one shape; each column shares one color.';
     } else if (difficulty <= 4) {
       // Row = shape & fill, Column = color & count (1 vs 2)
+      variesFill = true;
+      variesCount = true;
       const rowShapes = [shapes[0], shapes[1]];
       const rowFills: MatrixFill[] = [fills[0], fills[1]];
       const colColors = [colors[0], colors[1]];
@@ -76,6 +83,9 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
       ruleSummary = 'Rows match shape and fill; columns match color and count.';
     } else {
       // Diagonal color match + unmistakable 90° rotation using directional triangles
+      variesFill = true;
+      variesCount = true;
+      variesRotation = true;
       const colColors = [colors[0], colors[1]];
       for (let r = 0; r < 2; r++) {
         for (let c = 0; c < 2; c++) {
@@ -88,7 +98,7 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
           });
         }
       }
-      ruleSummary = 'Count follows rows, fill follows columns, color swaps diagonally, and each step turns 90°.';
+      ruleSummary = 'Count follows rows, fill follows columns, color swaps diagonally, and triangles turn 90°.';
     }
   } else {
     // 3x3 Raven's Progressive Matrices — distribution-of-three (Latin square) + progressive rules
@@ -111,7 +121,9 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
       }
       ruleSummary = 'Every row and column has each shape once and each color once.';
     } else if (difficulty <= 8) {
-      // Distribution-of-three on shape & color + count progression across columns
+      // Distribution-of-three on shape & color + row fill + column count progression
+      variesFill = true;
+      variesCount = true;
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 3; c++) {
           grid.push({
@@ -125,19 +137,22 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
       }
       ruleSummary = 'Shapes and colors appear once per row; fill matches the row; count grows 1, 2, 3 across.';
     } else {
-      // Full Raven's multi-rule: Latin shape, Latin color, Latin fill, count progression + rotation
+      // Full Raven's 4-attribute Latin square: shape, color, fill, AND count all appear once per row & column
+      // Zero invisible rotations on symmetric shapes!
+      variesFill = true;
+      variesCount = true;
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 3; c++) {
           grid.push({
             shape: s3[(r + c) % 3],
             color: c3[(r + 2 * c) % 3],
             fill: f3[(2 * r + c) % 3],
-            count: COUNTS[(r + c) % 3],
-            rotation: ROTATIONS[(r + c) % 4],
+            count: COUNTS[(r + 2 * c + 1) % 3],
+            rotation: 0,
           });
         }
       }
-      ruleSummary = 'Shape, color, fill, and count each appear once per row and column with a 90° turn.';
+      ruleSummary = 'Shape, color, fill, and count each appear exactly once in every row and column.';
     }
   }
 
@@ -146,17 +161,31 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
   const seen = new Set<string>([cellKey(answer)]);
   const distractors: MatrixCellSpec[] = [];
 
-  // Build principled distractors (near-misses: wrong shape, wrong color, wrong fill/count)
+  // Build principled on-rule distractors (never introduce unused fill/count attributes on simple tiers!)
   const mutateCandidates: MatrixCellSpec[] = [
     { ...answer, color: colors.find((c) => c !== answer.color) ?? 'blue' },
     { ...answer, shape: shapes.find((s) => s !== answer.shape) ?? 'circle' },
-    { ...answer, fill: fills.find((f) => f !== answer.fill) ?? 'outline' },
-    { ...answer, count: answer.count === 1 ? 2 : 1 },
-    { ...answer, shape: shapes[2], color: colors[2] },
-    { ...answer, rotation: ((answer.rotation + 90) % 360) as 0 | 90 | 180 | 270 },
     grid[grid.length - 2],
     grid[0],
   ];
+
+  if (variesRotation) {
+    mutateCandidates.unshift(
+      { ...answer, rotation: ((answer.rotation + 90) % 360) as 0 | 90 | 180 | 270 },
+      { ...answer, rotation: ((answer.rotation + 180) % 360) as 0 | 90 | 180 | 270 }
+    );
+  }
+  if (variesFill) {
+    mutateCandidates.push({ ...answer, fill: fills.find((f) => f !== answer.fill) ?? 'outline' });
+  }
+  if (variesCount) {
+    mutateCandidates.push({ ...answer, count: answer.count === 1 ? 2 : 1 });
+  }
+  mutateCandidates.push({
+    ...answer,
+    shape: shapes.find((s) => s !== answer.shape) ?? shapes[0],
+    color: colors.find((c) => c !== answer.color) ?? colors[0],
+  });
 
   for (const cand of mutateCandidates) {
     if (distractors.length >= choiceCount - 1) break;
@@ -167,15 +196,20 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
     }
   }
 
+  const activeShapes = size === 2 && !variesRotation ? shapes.slice(0, 2) : variesRotation ? ['triangle' as MatrixShape] : shapes.slice(0, 3);
+  const activeColors = size === 2 ? colors.slice(0, 2) : colors.slice(0, 3);
+  const activeFills: MatrixFill[] = variesFill ? (size === 2 ? fills.slice(0, 2) : fills) : ['solid'];
+  const activeCounts: (1 | 2 | 3)[] = variesCount ? (size === 2 ? [1, 2] : [1, 2, 3]) : [1];
+
   let guard = 0;
-  while (distractors.length < choiceCount - 1 && guard < 80) {
+  while (distractors.length < choiceCount - 1 && guard < 100) {
     guard++;
     const cand: MatrixCellSpec = {
-      shape: pickOne(rng, SHAPES),
-      color: pickOne(rng, COLORS),
-      fill: difficulty <= 2 ? 'solid' : pickOne(rng, FILLS),
-      count: difficulty <= 3 ? 1 : pickOne(rng, COUNTS),
-      rotation: difficulty >= 9 ? pickOne(rng, ROTATIONS) : 0,
+      shape: pickOne(rng, guard > 50 ? SHAPES : activeShapes),
+      color: pickOne(rng, guard > 50 ? COLORS : activeColors),
+      fill: pickOne(rng, activeFills),
+      count: pickOne(rng, activeCounts),
+      rotation: variesRotation ? pickOne(rng, ROTATIONS) : 0,
     };
     const key = cellKey(cand);
     if (!seen.has(key)) {

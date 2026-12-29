@@ -18,14 +18,20 @@ export function BalanceGame({
 
   const startRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
   const [selected, setSelected] = useState<BalanceOutcome | null>(null);
   const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
+    if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    doneTimerRef.current = null;
     startRef.current = performance.now();
     firstMoveRef.current = null;
     setSelected(null);
     setRevealed(false);
+    return () => {
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+    };
   }, [puzzleSeed, difficulty]);
 
   const minScanMs = 900 + difficulty * 80;
@@ -53,7 +59,7 @@ export function BalanceGame({
       soundEngine.playNeutralTryAgain();
     }
 
-    setTimeout(() => {
+    doneTimerRef.current = window.setTimeout(() => {
       onComplete({
         correct,
         rtMs: Math.round(elapsed),
@@ -71,6 +77,25 @@ export function BalanceGame({
     }, 950);
   };
 
+  useEffect(() => {
+    if (revealed) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleChoose('left');
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        handleChoose('balance');
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleChoose('right');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealed, puzzle]);
+
   const tiltDeg = !revealed
     ? 0
     : puzzle.expected === 'left'
@@ -80,6 +105,9 @@ export function BalanceGame({
         : 0;
 
   const pegSpan = 210 / puzzle.pegCount;
+
+  const describeSide = (side: typeof puzzle.left) =>
+    side.map((p) => `${p.count} ${p.count === 1 ? 'block' : 'blocks'} at step ${p.distance}`).join(' and ');
 
   const renderWeights = (side: 'left' | 'right') => {
     const list = side === 'left' ? puzzle.left : puzzle.right;
@@ -91,7 +119,7 @@ export function BalanceGame({
             <rect
               key={i}
               x={cx - 14}
-              y={104 - (i + 1) * 14}
+              y={114 - (i + 1) * 14}
               width="28"
               height="12"
               rx="3"
@@ -109,14 +137,14 @@ export function BalanceGame({
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
       <svg
         width="100%"
-        viewBox="0 0 500 200"
+        viewBox="0 0 500 212"
         style={{ maxWidth: 520, overflow: 'visible' }}
         role="img"
-        aria-label="Balance beam scale with stacked weights on pegs"
+        aria-label={`Balance beam. Left side: ${describeSide(puzzle.left)}. Right side: ${describeSide(puzzle.right)}.`}
       >
         {/* Wooden Fulcrum */}
         <polygon
-          points="250,118 224,182 276,182"
+          points="250,128 224,192 276,192"
           fill="var(--surface-tray-edge)"
           stroke="var(--ink)"
           strokeWidth="2"
@@ -124,7 +152,7 @@ export function BalanceGame({
         />
         <rect
           x="194"
-          y="182"
+          y="192"
           width="112"
           height="10"
           rx="4"
@@ -137,13 +165,13 @@ export function BalanceGame({
         <g
           style={{
             transform: `rotate(${tiltDeg}deg)`,
-            transformOrigin: '250px 116px',
+            transformOrigin: '250px 126px',
             transition: 'transform 450ms var(--ease-standard)',
           }}
         >
           <rect
             x="24"
-            y="108"
+            y="118"
             width="452"
             height="14"
             rx="6"
@@ -151,21 +179,21 @@ export function BalanceGame({
             stroke="var(--ink)"
             strokeWidth="2"
           />
-          <circle cx="250" cy="115" r="5" fill="var(--accent)" />
+          <circle cx="250" cy="125" r="5" fill="var(--accent)" />
 
-          {/* Peg markers */}
+          {/* Tall peg rods comfortably hold up to 5 stacked blocks */}
           {Array.from({ length: puzzle.pegCount }).map((_, idx) => {
             const d = idx + 1;
             const lx = 250 - d * pegSpan;
             const rx = 250 + d * pegSpan;
             return (
               <g key={d}>
-                <line x1={lx} y1="108" x2={lx} y2="42" stroke="var(--border-strong)" strokeWidth="2.5" strokeLinecap="round" />
-                <line x1={rx} y1="108" x2={rx} y2="42" stroke="var(--border-strong)" strokeWidth="2.5" strokeLinecap="round" />
-                <text x={lx} y="138" textAnchor="middle" fontSize="13" fill="var(--ink-secondary)" className="tabular">
+                <line x1={lx} y1="118" x2={lx} y2="30" stroke="var(--border-strong)" strokeWidth="2.5" strokeLinecap="round" />
+                <line x1={rx} y1="118" x2={rx} y2="30" stroke="var(--border-strong)" strokeWidth="2.5" strokeLinecap="round" />
+                <text x={lx} y="148" textAnchor="middle" fontSize="13" fill="var(--ink-secondary)" className="tabular">
                   {d}
                 </text>
-                <text x={rx} y="138" textAnchor="middle" fontSize="13" fill="var(--ink-secondary)" className="tabular">
+                <text x={rx} y="148" textAnchor="middle" fontSize="13" fill="var(--ink-secondary)" className="tabular">
                   {d}
                 </text>
               </g>
@@ -197,7 +225,7 @@ export function BalanceGame({
         <button
           type="button"
           className={selected === 'left' ? 'btn-primary' : ''}
-          style={{ minWidth: 132, minHeight: 58 }}
+          style={{ minWidth: 124, minHeight: 58 }}
           disabled={revealed}
           onClick={() => handleChoose('left')}
         >
@@ -206,7 +234,7 @@ export function BalanceGame({
         <button
           type="button"
           className={selected === 'balance' ? 'btn-primary' : ''}
-          style={{ minWidth: 132, minHeight: 58 }}
+          style={{ minWidth: 124, minHeight: 58 }}
           disabled={revealed}
           onClick={() => handleChoose('balance')}
         >
@@ -215,7 +243,7 @@ export function BalanceGame({
         <button
           type="button"
           className={selected === 'right' ? 'btn-primary' : ''}
-          style={{ minWidth: 132, minHeight: 58 }}
+          style={{ minWidth: 124, minHeight: 58 }}
           disabled={revealed}
           onClick={() => handleChoose('right')}
         >

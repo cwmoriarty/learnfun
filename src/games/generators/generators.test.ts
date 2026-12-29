@@ -18,34 +18,49 @@ import { generateBlockDesignPuzzle } from './blockDesignGen';
 import { generateTrailsPuzzle } from './trailsGen';
 
 describe('Verified Classical Puzzle Generators (Tiers 1–10)', () => {
-  it('generates valid distinct-choice Raven Matrices across tiers 1–10', () => {
+  it('generates valid distinct-choice Raven Matrices across tiers 1–10 with zero invisible rotation clashes', () => {
     for (let d = 1; d <= 10; d++) {
-      const p = generateMatrixPuzzle(d, 100 + d);
-      expect(p.size).toBe(d <= 5 ? 2 : 3);
-      expect(p.cells[p.cells.length - 1]).toBeNull();
-      expect(p.answerIndex).toBeGreaterThanOrEqual(0);
-      expect(p.answerIndex).toBeLessThan(p.choices.length);
-      const uniqueKeys = new Set(p.choices.map(cellKey));
-      expect(uniqueKeys.size).toBe(p.choices.length);
+      for (let seed = 100; seed < 110; seed++) {
+        const p = generateMatrixPuzzle(d, seed + d);
+        expect(p.size).toBe(d <= 5 ? 2 : 3);
+        expect(p.cells[p.cells.length - 1]).toBeNull();
+        expect(p.answerIndex).toBeGreaterThanOrEqual(0);
+        expect(p.answerIndex).toBeLessThan(p.choices.length);
+        const uniqueKeys = new Set(p.choices.map(cellKey));
+        expect(uniqueKeys.size).toBe(p.choices.length);
+        // Simple tiers (1-2, 6-7) keep fill=solid and count=1 on all distractors
+        if (d <= 2 || d === 6 || d === 7) {
+          expect(p.choices.every((c) => c.fill === 'solid' && c.count === 1)).toBe(true);
+        }
+      }
     }
   });
 
-  it('generates mathematically accurate Siegler Balance Scale puzzles', () => {
+  it('generates mathematically accurate and side-balanced Siegler Balance Scale puzzles', () => {
+    let leftDips = 0;
+    let rightDips = 0;
     for (let d = 1; d <= 10; d++) {
-      const p = generateBalancePuzzle(d, 200 + d);
-      const expected =
-        p.leftTorque > p.rightTorque
-          ? 'left'
-          : p.rightTorque > p.leftTorque
-            ? 'right'
-            : 'balance';
-      expect(p.expected).toBe(expected);
+      for (let s = 0; s < 5; s++) {
+        const p = generateBalancePuzzle(d, 200 + d * 13 + s);
+        const expected =
+          p.leftTorque > p.rightTorque
+            ? 'left'
+            : p.rightTorque > p.leftTorque
+              ? 'right'
+              : 'balance';
+        expect(p.expected).toBe(expected);
+        if (d >= 8 && expected === 'left') leftDips++;
+        if (d >= 8 && expected === 'right') rightDips++;
+      }
     }
+    expect(leftDips).toBeGreaterThan(0);
+    expect(rightDips).toBeGreaterThan(0);
   });
 
-  it('generates BFS-solvable Tower of London puzzles across tiers 1–10', () => {
+  it('generates BFS-solvable 3-bead and 4-bead Tower of London puzzles across tiers 1–10', () => {
     for (let d = 1; d <= 10; d++) {
       const p = generateTowerPuzzle(d, 300 + d);
+      expect(p.beadCount).toBe(d >= 9 ? 4 : 3);
       let state = p.start;
       for (const mv of p.optimalPath) {
         const next = applyTowerMove(state, mv);
@@ -58,11 +73,12 @@ describe('Verified Classical Puzzle Generators (Tiers 1–10)', () => {
     }
   });
 
-  it('verifies every Klotski / Sliding puzzle in the bank has zero overlap and is BFS-solvable', () => {
-    for (const spec of SLIDING_PUZZLE_BANK) {
-      expect(hasOverlappingBlocks(spec.size, spec.blocks)).toBe(false);
+  it('verifies all 20 Klotski / Sliding puzzles in the bank have zero overlap and are BFS-solvable', () => {
+    expect(SLIDING_PUZZLE_BANK.length).toBeGreaterThanOrEqual(20);
+    for (const [idx, spec] of SLIDING_PUZZLE_BANK.entries()) {
+      expect(hasOverlappingBlocks(spec.size, spec.blocks), `board ${idx} overlap`).toBe(false);
       const solved = solveSlidingPuzzle(spec.size, spec.blocks);
-      expect(solved).not.toBeNull();
+      expect(solved, `board ${idx} unsolvable`).not.toBeNull();
       expect(solved!.moves).toBeGreaterThanOrEqual(2);
     }
     for (let d = 1; d <= 10; d++) {
@@ -71,7 +87,7 @@ describe('Verified Classical Puzzle Generators (Tiers 1–10)', () => {
       expect(solved).not.toBeNull();
       expect(solved!.moves).toBeGreaterThanOrEqual(2);
     }
-  }, 15000);
+  }, 20000);
 
   it('evaluates Mastermind clues and logical consistency accurately', () => {
     expect(evaluateMastermindGuess(['r', 'b', 'y', 'g'], ['r', 'y', 'b', 'o'])).toEqual({
@@ -96,7 +112,7 @@ describe('Verified Classical Puzzle Generators (Tiers 1–10)', () => {
     }
   });
 
-  it('generates valid Block Design and Trail Making puzzles across tiers 1–10', () => {
+  it('generates valid Block Design and non-overlapping Trail Making puzzles across tiers 1–10', () => {
     for (let d = 1; d <= 10; d++) {
       const bd = generateBlockDesignPuzzle(d, 700 + d);
       expect(bd.target.length).toBe(bd.size * bd.size);
@@ -104,6 +120,16 @@ describe('Verified Classical Puzzle Generators (Tiers 1–10)', () => {
       const tr = generateTrailsPuzzle(d, 800 + d);
       expect(tr.nodes.length).toBeGreaterThanOrEqual(6);
       expect(tr.nodes.every((n, i) => n.index === i)).toBe(true);
+      // Verify pairwise touch-target separation on every board
+      for (let i = 0; i < tr.nodes.length; i++) {
+        for (let j = i + 1; j < tr.nodes.length; j++) {
+          const dist = Math.hypot(
+            tr.nodes[i].xPct - tr.nodes[j].xPct,
+            tr.nodes[i].yPct - tr.nodes[j].yPct
+          );
+          expect(dist).toBeGreaterThanOrEqual(18);
+        }
+      }
     }
   });
 });

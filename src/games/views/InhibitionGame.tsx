@@ -8,8 +8,9 @@ type StimType = 'sun' | 'moon' | 'go' | 'nogo';
 
 /**
  * Classical pediatric inhibitory control:
- * - Tiers 1–4: Gerstadt (1994) Day-Night Stroop (zero reading: tap opposite of Sun/Moon)
- * - Tiers 5–10: Calm Go/No-Go vigilance (separates commission impulsivity vs omission drift)
+ * - Tiers 1–4: Gerstadt (1994) Day-Night Stroop (tap opposite of Sun/Moon)
+ * - Tiers 5–10: Calm Go/No-Go vigilance with a child-triggered Ready gate (no surprise item-1
+ *   omission) and a 250ms inter-stimulus blank beat so consecutive Leaves are always distinct.
  */
 export function InhibitionGame({
   difficulty,
@@ -27,7 +28,6 @@ export function InhibitionGame({
     if (mode === 'day_night') {
       return Array.from({ length: totalTrials }, () => (rng() < 0.5 ? 'sun' : 'moon'));
     }
-    // ~30% No-Go rate so prepotent Go habit forms authentically
     const list: StimType[] = Array.from({ length: totalTrials }, () =>
       rng() < 0.32 ? 'nogo' : 'go'
     );
@@ -36,12 +36,15 @@ export function InhibitionGame({
     return list;
   }, [difficulty, mode, puzzleSeed, totalTrials]);
 
+  const [started, setStarted] = useState(mode === 'day_night');
   const [idx, setIdx] = useState(0);
+  const [blankBeat, setBlankBeat] = useState(false);
   const [done, setDone] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
   const itemStartRef = useRef(performance.now());
   const firstMoveRef = useRef<number | null>(null);
+  const timersRef = useRef<number[]>([]);
   const statsRef = useRef({
     correct: 0,
     commissions: 0,
@@ -49,24 +52,34 @@ export function InhibitionGame({
     rts: [] as number[],
   });
 
+  const clearTimers = () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  };
+
   useEffect(() => {
+    clearTimers();
+    setStarted(mode === 'day_night');
     setIdx(0);
+    setBlankBeat(false);
     setDone(false);
     setStatusMsg('');
     itemStartRef.current = performance.now();
     firstMoveRef.current = null;
     statsRef.current = { correct: 0, commissions: 0, omissions: 0, rts: [] };
-  }, [puzzleSeed, difficulty]);
+    return clearTimers;
+  }, [puzzleSeed, difficulty, mode]);
 
   const currentStim = sequence[Math.min(idx, sequence.length - 1)];
 
   const finishBlock = () => {
     setDone(true);
+    setBlankBeat(false);
     const s = statsRef.current;
     const avgRt =
       s.rts.length > 0 ? Math.round(s.rts.reduce((a, b) => a + b, 0) / s.rts.length) : 1100;
     const passed = s.correct >= Math.ceil(totalTrials * 0.72);
-    setTimeout(() => {
+    const t = window.setTimeout(() => {
       onComplete({
         correct: passed,
         rtMs: avgRt,
@@ -90,20 +103,26 @@ export function InhibitionGame({
         },
       });
     }, 360);
+    timersRef.current.push(t);
   };
 
   const advance = () => {
     if (idx + 1 >= totalTrials) {
       finishBlock();
     } else {
-      setIdx((i) => i + 1);
-      itemStartRef.current = performance.now();
+      setBlankBeat(true);
+      const t = window.setTimeout(() => {
+        setIdx((i) => i + 1);
+        setBlankBeat(false);
+        itemStartRef.current = performance.now();
+      }, 250);
+      timersRef.current.push(t);
     }
   };
 
-  // Auto-advance timer ONLY for Go/No-Go mode (calm window: 2.1s -> 1.65s)
+  // Auto-advance timer ONLY for Go/No-Go mode AFTER the child taps Ready and stimulus is visible
   useEffect(() => {
-    if (mode !== 'gonogo' || done) return;
+    if (mode !== 'gonogo' || !started || done || blankBeat) return;
     const windowMs = Math.max(1550, 2250 - (difficulty - 5) * 110);
     const timer = window.setTimeout(() => {
       if (currentStim === 'nogo') {
@@ -120,10 +139,10 @@ export function InhibitionGame({
 
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, done, idx, currentStim, difficulty]);
+  }, [mode, started, done, blankBeat, idx, currentStim, difficulty]);
 
   const handleDayNightChoice = (picked: 'sun' | 'moon') => {
-    if (done) return;
+    if (done || blankBeat) return;
     const rt = performance.now() - itemStartRef.current;
     if (firstMoveRef.current === null) {
       firstMoveRef.current = rt;
@@ -144,7 +163,7 @@ export function InhibitionGame({
   };
 
   const handleGoTap = () => {
-    if (done || mode !== 'gonogo') return;
+    if (done || blankBeat || !started || mode !== 'gonogo') return;
     const rt = performance.now() - itemStartRef.current;
     if (firstMoveRef.current === null) {
       firstMoveRef.current = rt;
@@ -164,13 +183,75 @@ export function InhibitionGame({
     advance();
   };
 
+  useEffect(() => {
+    if (done || blankBeat) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (mode === 'gonogo' && (e.key === ' ' || e.key === 'Enter')) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'BUTTON') return;
+        e.preventDefault();
+        if (!started) {
+          soundEngine.playTap();
+          setStarted(true);
+          itemStartRef.current = performance.now();
+        } else {
+          handleGoTap();
+        }
+      } else if (mode === 'day_night' && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleDayNightChoice('sun');
+      } else if (mode === 'day_night' && e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleDayNightChoice('moon');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, blankBeat, mode, started, idx, currentStim]);
+
+  if (mode === 'gonogo' && !started) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)', textAlign: 'center', width: '100%' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-5)', flexWrap: 'wrap', justifyContent: 'center' }}>
+          <div className="card-raised" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, minWidth: 132 }}>
+            <PictureArt id="leaf" theme={theme} size={64} />
+            <strong>Tap Leaf</strong>
+          </div>
+          <div className="card-raised" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, minWidth: 132 }}>
+            <PictureArt id="lantern" theme={theme} size={64} />
+            <strong>Wait on Lantern</strong>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ minWidth: 180, minHeight: 56 }}
+          onClick={() => {
+            soundEngine.playTap();
+            setStarted(true);
+            itemStartRef.current = performance.now();
+          }}
+        >
+          Start round
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
       <div style={{ fontSize: '0.92rem', color: 'var(--ink-secondary)', textAlign: 'center' }} className="tabular">
         {mode === 'day_night'
-          ? `Tap the opposite: Sun -> Moon · Moon -> Sun (${Math.min(idx + 1, totalTrials)}/${totalTrials})`
+          ? `Tap the opposite: Sun → Moon · Moon → Sun (${Math.min(idx + 1, totalTrials)}/${totalTrials})`
           : `Tap Leaf · Wait on Lantern (${Math.min(idx + 1, totalTrials)}/${totalTrials})`}
       </div>
+
+      {mode === 'gonogo' && hintLevel >= 1 && (
+        <div className="feedback-banner neutral" role="status" style={{ minBlockSize: 32, paddingBlock: 4 }}>
+          Green Leaf = Tap · Glow Lantern = Hands still
+        </div>
+      )}
 
       <div
         className="card-raised"
@@ -183,28 +264,42 @@ export function InhibitionGame({
         }}
         role="img"
         aria-label={
-          currentStim === 'sun'
-            ? 'Sun shown'
-            : currentStim === 'moon'
-              ? 'Moon shown'
-              : currentStim === 'go'
-                ? 'Leaf shown: tap now'
-                : 'Lantern shown: wait'
+          blankBeat
+            ? 'Next card coming'
+            : currentStim === 'sun'
+              ? 'Sun shown'
+              : currentStim === 'moon'
+                ? 'Moon shown'
+                : currentStim === 'go'
+                  ? 'Leaf shown: tap now'
+                  : 'Lantern shown: wait'
         }
       >
-        <PictureArt
-          id={
-            currentStim === 'sun'
-              ? 'sun'
-              : currentStim === 'moon'
-                ? 'moon'
-                : currentStim === 'go'
-                  ? 'leaf'
-                  : 'lantern'
-          }
-          theme={theme}
-          size={96}
-        />
+        {blankBeat ? (
+          <span
+            aria-hidden="true"
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: '50%',
+              background: 'var(--border-strong)',
+            }}
+          />
+        ) : (
+          <PictureArt
+            id={
+              currentStim === 'sun'
+                ? 'sun'
+                : currentStim === 'moon'
+                  ? 'moon'
+                  : currentStim === 'go'
+                    ? 'leaf'
+                    : 'lantern'
+            }
+            theme={theme}
+            size={96}
+          />
+        )}
       </div>
 
       {statusMsg ? (
@@ -219,20 +314,20 @@ export function InhibitionGame({
         <div className="choice-row">
           <button
             type="button"
-            disabled={done}
+            disabled={done || blankBeat}
             onClick={() => handleDayNightChoice('sun')}
-            className={hintLevel >= 1 && currentStim === 'moon' ? 'hint-highlight' : ''}
-            style={{ minWidth: 140, minHeight: 72, gap: 10 }}
+            className={hintLevel >= 1 && !blankBeat && currentStim === 'moon' ? 'hint-highlight' : ''}
+            style={{ minWidth: 132, minHeight: 72, gap: 10 }}
           >
             <PictureArt id="sun" theme={theme} size={34} />
             <span>Sun</span>
           </button>
           <button
             type="button"
-            disabled={done}
+            disabled={done || blankBeat}
             onClick={() => handleDayNightChoice('moon')}
-            className={hintLevel >= 1 && currentStim === 'sun' ? 'hint-highlight' : ''}
-            style={{ minWidth: 140, minHeight: 72, gap: 10 }}
+            className={hintLevel >= 1 && !blankBeat && currentStim === 'sun' ? 'hint-highlight' : ''}
+            style={{ minWidth: 132, minHeight: 72, gap: 10 }}
           >
             <PictureArt id="moon" theme={theme} size={34} />
             <span>Moon</span>
@@ -242,7 +337,7 @@ export function InhibitionGame({
         <button
           type="button"
           className="btn-primary"
-          disabled={done}
+          disabled={done || blankBeat}
           onClick={handleGoTap}
           style={{ minWidth: 210, minHeight: 68, fontSize: '1.05rem' }}
         >
