@@ -9,6 +9,7 @@ import {
 } from '../engine/pictureAuth';
 import { ModalDialog } from './ModalDialog';
 import { PictureArt } from './Icons';
+import { AvatarCharacter } from './AvatarArt';
 import { soundEngine } from '../engine/audio';
 
 interface EditProfileModalProps {
@@ -170,7 +171,7 @@ export function EditProfileModal({
                   setAvatarId(av.id);
                 }}
               >
-                <PictureArt id={av.id} theme={theme} size={36} />
+                <AvatarCharacter id={av.id} theme={theme} size={48} />
                 <span className="picture-tile-label">{av.label}</span>
               </button>
             ))}

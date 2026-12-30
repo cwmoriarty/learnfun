@@ -18,6 +18,7 @@ import {
 } from '../engine/storage';
 import { GAME_BY_ID, GAMES } from '../games/registry';
 import { PictureArt, UiIcon } from './Icons';
+import { AvatarCharacter } from './AvatarArt';
 import { ParentalGate } from './ParentalGate';
 import { EditProfileModal } from './EditProfileModal';
 import { ModalDialog } from './ModalDialog';
@@ -227,7 +228,7 @@ export function ParentDashboard({
       {/* Header + Profile Switcher */}
       <div className="stage-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-          <PictureArt id={profile.avatarId} theme={profile.settings.theme} size={46} />
+          <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={54} />
           <div>
             <h1>Parent Mode · {profile.name}</h1>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>

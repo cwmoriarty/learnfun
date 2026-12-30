@@ -1,7 +1,8 @@
 import type { ChildProfile, FreePlayId, GameId } from '../types/models';
 import { KID_DOMAIN_LABELS, ratingToDifficulty } from '../engine/adaptive';
 import { FREE_PLAY_TOYS, GAMES } from '../games/registry';
-import { GameIcon, PictureArt, UiIcon } from './Icons';
+import { GameIcon, UiIcon } from './Icons';
+import { AvatarCharacter } from './AvatarArt';
 import { ProgressVessel } from './ProgressVessel';
 
 interface PlayroomHomeProps {
@@ -33,7 +34,7 @@ export function PlayroomHome({
                 flexShrink: 0,
               }}
             >
-              <PictureArt id={profile.avatarId} theme={profile.settings.theme} size={52} />
+              <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={64} />
             </div>
             <div>
               <h1>Hi, {profile.name}</h1>

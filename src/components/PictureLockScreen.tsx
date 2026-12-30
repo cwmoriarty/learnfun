@@ -7,6 +7,7 @@ import {
   getShuffledPictures,
 } from '../engine/pictureAuth';
 import { PictureArt, UiIcon } from './Icons';
+import { AvatarCharacter } from './AvatarArt';
 import { soundEngine } from '../engine/audio';
 
 interface PictureLockScreenProps {
@@ -124,11 +125,12 @@ export function PictureLockScreen({
             textAlign: 'center',
           }}
         >
-          <div style={{ display: 'flex', gap: 'var(--space-3)' }} aria-hidden="true">
-            <PictureArt id="fox" theme={theme} size={56} />
-            <PictureArt id="leaf" theme={theme} size={56} />
-            <PictureArt id="boat" theme={theme} size={56} />
-            <PictureArt id="star" theme={theme} size={56} />
+          <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }} aria-hidden="true">
+            <AvatarCharacter id="raccoon" theme={theme} size={68} />
+            <AvatarCharacter id="penguin" theme={theme} size={68} />
+            <AvatarCharacter id="fox" theme={theme} size={68} />
+            <AvatarCharacter id="dragon" theme={theme} size={68} />
+            <AvatarCharacter id="sparky" theme={theme} size={68} />
           </div>
           <p style={{ color: 'var(--ink-secondary)', maxWidth: 400 }}>
             Calm puzzles and open play for ages 4 to 10.

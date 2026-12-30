@@ -9,6 +9,7 @@ import {
 } from '../engine/pictureAuth';
 import { ModalDialog } from './ModalDialog';
 import { PictureArt } from './Icons';
+import { AvatarCharacter } from './AvatarArt';
 import { soundEngine } from '../engine/audio';
 
 interface OnboardingModalProps {
@@ -35,7 +36,7 @@ export function OnboardingModal({
 }: OnboardingModalProps) {
   const [step, setStep] = useState<'details' | 'password'>('details');
   const [name, setName] = useState('');
-  const [avatarId, setAvatarId] = useState<string>('fox');
+  const [avatarId, setAvatarId] = useState<string>('raccoon');
   const [age, setAge] = useState<number>(6);
   const [sequence, setSequence] = useState<string[]>([]);
   const [hint, setHint] = useState('');
@@ -48,7 +49,7 @@ export function OnboardingModal({
   const resetAll = () => {
     setStep('details');
     setName('');
-    setAvatarId('fox');
+    setAvatarId('raccoon');
     setAge(6);
     setSequence([]);
     setHint('');
@@ -203,7 +204,7 @@ export function OnboardingModal({
                     setAvatarId(av.id);
                   }}
                 >
-                  <PictureArt id={av.id} theme={theme} size={40} />
+                  <AvatarCharacter id={av.id} theme={theme} size={52} />
                   <span className="picture-tile-label">{av.label}</span>
                 </button>
               ))}

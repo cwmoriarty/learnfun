@@ -30,14 +30,18 @@ export const PASSWORD_PICTURES: PasswordPicture[] = [
 ];
 
 export const AVATAR_OPTIONS = [
+  { id: 'raccoon', label: 'Raccoon' },
+  { id: 'penguin', label: 'Penguin' },
   { id: 'fox', label: 'Fox' },
+  { id: 'dragon', label: 'Dragon' },
+  { id: 'sparky', label: 'Sparky' },
+  { id: 'mossy', label: 'Mossy' },
+  { id: 'bubbles', label: 'Bubbles' },
+  { id: 'ember', label: 'Ember' },
   { id: 'owl', label: 'Owl' },
-  { id: 'turtle', label: 'Turtle' },
-  { id: 'whale', label: 'Whale' },
   { id: 'bear', label: 'Bear' },
   { id: 'rabbit', label: 'Rabbit' },
-  { id: 'cat', label: 'Cat' },
-  { id: 'sprout', label: 'Sprout' },
+  { id: 'red_panda', label: 'Red Panda' },
 ] as const;
 
 export const PASSWORD_LENGTH = 4;
