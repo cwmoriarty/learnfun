@@ -188,7 +188,7 @@ export function SudokuGame({
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))`,
-          width: `min(100%, ${puzzle.size === 4 ? 276 : 312}px)`,
+          width: `min(100%, ${puzzle.size === 4 ? 368 : 420}px)`,
           background: 'var(--surface-raised)',
           border: '2px solid var(--ink)',
           borderRadius: 'var(--radius-control)',
@@ -258,7 +258,7 @@ export function SudokuGame({
                 <PictureArt
                   id={activeSymbols[val - 1]}
                   theme={theme}
-                  size={puzzle.size === 4 ? 38 : 28}
+                  size={puzzle.size === 4 ? 56 : 42}
                 />
               ) : null}
             </button>
@@ -275,9 +275,9 @@ export function SudokuGame({
             disabled={solved || selectedCell === null || puzzle.given[selectedCell] !== 0}
             onClick={() => placeSymbol(idx + 1)}
             aria-label={`Place ${picId}`}
-            style={{ width: 56, height: 56, padding: 0 }}
+            style={{ width: 68, height: 68, padding: 0 }}
           >
-            <PictureArt id={picId} theme={theme} size={34} />
+            <PictureArt id={picId} theme={theme} size={48} />
           </button>
         ))}
         <button

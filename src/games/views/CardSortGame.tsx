@@ -75,7 +75,7 @@ function CardFace({ card, compact = false }: { card: SortCard; compact?: boolean
   const r = card.count === 1 ? 15 : card.count === 2 ? 12 : 10;
 
   return (
-    <svg width={compact ? 64 : 88} height={compact ? 78 : 106} viewBox="0 0 80 96" aria-hidden="true">
+    <svg width={compact ? 84 : 116} height={compact ? 102 : 140} viewBox="0 0 80 96" aria-hidden="true">
       {coords.map(([cx, cy], idx) => (
         <g key={idx}>
           {card.shape === 'circle' && (
@@ -324,9 +324,9 @@ export function CardSortGame({
             disabled={done || wrongPilesThisCard.has(idx)}
             aria-label={`Pile ${idx + 1}: ${ref.count} ${ref.color} ${ref.shape}`}
             style={{
-              padding: 'var(--space-2)',
+              padding: 'var(--space-3)',
               height: 'auto',
-              minWidth: 78,
+              minWidth: 102,
               borderRadius: 'var(--radius-tile)',
               background: 'var(--surface-raised)',
               opacity: wrongPilesThisCard.has(idx) ? 0.35 : 1,

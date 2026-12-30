@@ -22,12 +22,12 @@ const BEAD_FILL: Record<BeadColor, string> = {
 function BeadGraphic({ color, lifted = false }: { color: BeadColor; lifted?: boolean }) {
   return (
     <svg
-      width="42"
-      height="42"
+      width="54"
+      height="54"
       viewBox="0 0 42 42"
       aria-hidden="true"
       style={{
-        transform: lifted ? 'translateY(-8px) scale(1.06)' : undefined,
+        transform: lifted ? 'translateY(-10px) scale(1.07)' : undefined,
         transition: 'transform 160ms var(--ease-standard)',
       }}
     >
@@ -60,10 +60,10 @@ function PegRack({
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(3, minmax(72px, 90px))',
-        gap: 'var(--space-2)',
+        gridTemplateColumns: 'repeat(3, minmax(84px, 108px))',
+        gap: 'var(--space-3)',
         alignItems: 'end',
-        padding: 'var(--space-4) var(--space-3) var(--space-3)',
+        padding: 'var(--space-5) var(--space-4) var(--space-4)',
         background: 'var(--surface-raised)',
         borderRadius: 'var(--radius-card)',
         border: 'var(--border-width) solid var(--border-strong)',
@@ -72,7 +72,7 @@ function PegRack({
       {([0, 1, 2] as const).map((pegIdx) => {
         const cap = PEG_CAPACITIES[pegIdx];
         const beads = state[pegIdx];
-        const pegHeight = cap * 46 + 18;
+        const pegHeight = cap * 58 + 20;
         const isSelected = selectedPeg === pegIdx;
         const isValidDest =
           interactive && selectedPeg !== null && selectedPeg !== pegIdx && beads.length < cap;
@@ -82,7 +82,7 @@ function PegRack({
           <div
             style={{
               position: 'relative',
-              height: 162,
+              height: 204,
               width: '100%',
               display: 'flex',
               flexDirection: 'column',
@@ -94,9 +94,9 @@ function PegRack({
               style={{
                 position: 'absolute',
                 bottom: 0,
-                width: 10,
+                width: 12,
                 height: pegHeight,
-                borderRadius: '5px 5px 0 0',
+                borderRadius: '6px 6px 0 0',
                 background: isHint ? 'var(--accent)' : 'var(--surface-tray-edge)',
                 border: '1.5px solid var(--ink)',
               }}

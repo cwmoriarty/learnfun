@@ -194,7 +194,7 @@ export function SlidingGame({
   }, [hintLevel, liveHint, blocks]);
 
   const cellPct = 100 / puzzle.size;
-  const maxBoardPx = puzzle.size === 4 ? 276 : puzzle.size === 5 ? 294 : 306;
+  const maxBoardPx = puzzle.size === 4 ? 364 : puzzle.size === 5 ? 388 : 408;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
@@ -356,6 +356,7 @@ export function SlidingGame({
                     boxShadow: isHint ? '0 0 0 3px var(--accent-tint)' : 'var(--shadow-sm)',
                     color: '#ffffff',
                     fontWeight: 600,
+                    fontSize: '1.35rem',
                     cursor: 'grab',
                     touchAction: 'none',
                     WebkitUserSelect: 'none',

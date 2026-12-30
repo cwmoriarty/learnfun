@@ -197,10 +197,10 @@ export function MastermindGame({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: 'var(--space-2)',
+          gap: 'var(--space-3)',
           width: '100%',
-          maxWidth: 440,
-          padding: 'var(--space-4)',
+          maxWidth: 520,
+          padding: 'var(--space-5)',
         }}
       >
         <div
@@ -220,8 +220,8 @@ export function MastermindGame({
               <div
                 key={i}
                 style={{
-                  width: 40,
-                  height: 40,
+                  width: 50,
+                  height: 50,
                   borderRadius: 'var(--radius-control)',
                   background: 'var(--surface-tray)',
                   border: '1.5px solid var(--border-strong)',
@@ -231,9 +231,9 @@ export function MastermindGame({
                 }}
               >
                 {done || (hintLevel >= 2 && i === 0) ? (
-                  <CodeToken symbol={symById[id]} size={28} />
+                  <CodeToken symbol={symById[id]} size={36} />
                 ) : (
-                  <span style={{ color: 'var(--ink-muted)' }}>?</span>
+                  <span style={{ color: 'var(--ink-muted)', fontSize: '1.15rem' }}>?</span>
                 )}
               </div>
             ))}
@@ -257,8 +257,8 @@ export function MastermindGame({
                 <div
                   key={i}
                   style={{
-                    width: 40,
-                    height: 40,
+                    width: 50,
+                    height: 50,
                     borderRadius: 'var(--radius-control)',
                     background: 'var(--surface)',
                     border: '1px solid var(--border)',
@@ -267,7 +267,7 @@ export function MastermindGame({
                     justifyContent: 'center',
                   }}
                 >
-                  <CodeToken symbol={symById[id]} size={28} />
+                  <CodeToken symbol={symById[id]} size={36} />
                 </div>
               ))}
             </div>
@@ -280,8 +280,8 @@ export function MastermindGame({
                 <span
                   key={`e-${i}`}
                   style={{
-                    width: 12,
-                    height: 12,
+                    width: 15,
+                    height: 15,
                     borderRadius: '50%',
                     background: 'var(--accent)',
                     display: 'inline-block',
@@ -292,8 +292,8 @@ export function MastermindGame({
                 <span
                   key={`m-${i}`}
                   style={{
-                    width: 12,
-                    height: 12,
+                    width: 15,
+                    height: 15,
                     borderRadius: '50%',
                     border: '2.5px solid var(--ink)',
                     display: 'inline-block',
@@ -339,15 +339,15 @@ export function MastermindGame({
                   onClick={() => clearSlot(i)}
                   aria-label={id ? `Remove ${symById[id].label} from slot ${i + 1}` : `Empty slot ${i + 1}`}
                   style={{
-                    width: 46,
-                    height: 46,
+                    width: 56,
+                    height: 56,
                     padding: 0,
                     background: id ? 'var(--surface-raised)' : 'var(--accent-tint)',
                     borderStyle: id ? 'solid' : 'dashed',
                     borderColor: 'var(--accent)',
                   }}
                 >
-                  {id ? <CodeToken symbol={symById[id]} size={30} /> : null}
+                  {id ? <CodeToken symbol={symById[id]} size={40} /> : null}
                 </button>
               ))}
             </div>
@@ -382,14 +382,14 @@ export function MastermindGame({
                 onClick={() => placeSymbol(sym.id)}
                 aria-label={`Place ${sym.label}${alreadyUsed ? ' (already in this row)' : ''}`}
                 style={{
-                  width: 56,
-                  height: 56,
+                  width: 68,
+                  height: 68,
                   padding: 0,
                   opacity: alreadyUsed ? 0.55 : 1,
                   borderStyle: alreadyUsed ? 'dashed' : 'solid',
                 }}
               >
-                <CodeToken symbol={sym} size={34} />
+                <CodeToken symbol={sym} size={46} />
               </button>
             );
           })}

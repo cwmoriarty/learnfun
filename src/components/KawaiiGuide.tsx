@@ -504,7 +504,7 @@ export function KawaiiGuideBubble({
 }: KawaiiGuideBubbleProps) {
   if (theme !== 'kawaii70s') return null;
 
-  const mascotSize = compact ? 58 : 74;
+  const mascotSize = compact ? 74 : 92;
 
   return (
     <div
@@ -522,8 +522,8 @@ export function KawaiiGuideBubble({
         {/* Seamless outlined comic speech-bubble pointer tail */}
         <svg
           className="kawaii-bubble-tail"
-          width="14"
-          height="22"
+          width="16"
+          height="26"
           viewBox="0 0 14 22"
           aria-hidden="true"
         >

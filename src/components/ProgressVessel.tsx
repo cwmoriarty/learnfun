@@ -85,13 +85,13 @@ export function ProgressVessel({
           );
         })}
       </svg>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
-        <div style={{ fontWeight: 500 }}>Marble jar</div>
-        <div className="tabular" style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+        <div style={{ fontWeight: 500, fontSize: '1.14rem' }}>Marble jar</div>
+        <div className="tabular" style={{ fontSize: '0.96rem', color: 'var(--ink-secondary)' }}>
           {filledCount} of {threshold} to a new toy
         </div>
-        <div style={{ marginTop: '4px' }}>
-          <button type="button" className="btn-soft" onClick={onOpenShelf}>
+        <div style={{ marginTop: '6px' }}>
+          <button type="button" className="btn-soft" style={{ minHeight: 48, paddingInline: 18 }} onClick={onOpenShelf}>
             Toy shelf ({shelfCount})
           </button>
         </div>
@@ -152,14 +152,14 @@ export function CapsuleRevealDialog({
           <div
             className="tray"
             style={{
-              width: 120,
-              height: 120,
+              width: 152,
+              height: 152,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <WonderMiniatureArt id={item.id} size={80} />
+            <WonderMiniatureArt id={item.id} size={108} />
           </div>
           <div>
             <h2 style={{ marginBottom: 4 }}>{item.name}</h2>

@@ -214,19 +214,19 @@ export function InhibitionGame({
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)', textAlign: 'center', width: '100%' }}>
         <div style={{ display: 'flex', gap: 'var(--space-5)', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <div className="card-raised" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, minWidth: 132 }}>
-            <PictureArt id="leaf" theme={theme} size={64} />
+          <div className="card-raised" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, minWidth: 160, padding: 'var(--space-5)' }}>
+            <PictureArt id="leaf" theme={theme} size={84} />
             <strong>Tap Leaf</strong>
           </div>
-          <div className="card-raised" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, minWidth: 132 }}>
-            <PictureArt id="lantern" theme={theme} size={64} />
+          <div className="card-raised" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, minWidth: 160, padding: 'var(--space-5)' }}>
+            <PictureArt id="lantern" theme={theme} size={84} />
             <strong>Wait on Lantern</strong>
           </div>
         </div>
         <button
           type="button"
           className="btn-primary"
-          style={{ minWidth: 180, minHeight: 56 }}
+          style={{ minWidth: 210, minHeight: 62, fontSize: '1.1rem' }}
           onClick={() => {
             soundEngine.playTap();
             setStarted(true);
@@ -256,8 +256,8 @@ export function InhibitionGame({
       <div
         className="card-raised"
         style={{
-          width: 170,
-          height: 170,
+          width: 216,
+          height: 216,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -297,7 +297,7 @@ export function InhibitionGame({
                     : 'lantern'
             }
             theme={theme}
-            size={96}
+            size={136}
           />
         )}
       </div>
@@ -317,9 +317,9 @@ export function InhibitionGame({
             disabled={done || blankBeat}
             onClick={() => handleDayNightChoice('sun')}
             className={hintLevel >= 1 && !blankBeat && currentStim === 'moon' ? 'hint-highlight' : ''}
-            style={{ minWidth: 132, minHeight: 72, gap: 10 }}
+            style={{ minWidth: 162, minHeight: 84, gap: 12, fontSize: '1.12rem', fontWeight: 500 }}
           >
-            <PictureArt id="sun" theme={theme} size={34} />
+            <PictureArt id="sun" theme={theme} size={48} />
             <span>Sun</span>
           </button>
           <button
@@ -327,9 +327,9 @@ export function InhibitionGame({
             disabled={done || blankBeat}
             onClick={() => handleDayNightChoice('moon')}
             className={hintLevel >= 1 && !blankBeat && currentStim === 'sun' ? 'hint-highlight' : ''}
-            style={{ minWidth: 132, minHeight: 72, gap: 10 }}
+            style={{ minWidth: 162, minHeight: 84, gap: 12, fontSize: '1.12rem', fontWeight: 500 }}
           >
-            <PictureArt id="moon" theme={theme} size={34} />
+            <PictureArt id="moon" theme={theme} size={48} />
             <span>Moon</span>
           </button>
         </div>
@@ -339,7 +339,7 @@ export function InhibitionGame({
           className="btn-primary"
           disabled={done || blankBeat}
           onClick={handleGoTap}
-          style={{ minWidth: 210, minHeight: 68, fontSize: '1.05rem' }}
+          style={{ minWidth: 248, minHeight: 76, fontSize: '1.18rem' }}
         >
           Tap for Leaf
         </button>

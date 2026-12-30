@@ -86,7 +86,7 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
         className="tray"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(164px, 1fr))',
           gap: 'var(--space-4)',
         }}
       >
@@ -103,8 +103,8 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
               aria-label={owned ? `${item.name}, ${item.material}. Tap to play.` : 'Toy waiting on shelf'}
               style={{
                 flexDirection: 'column',
-                padding: 'var(--space-4)',
-                minBlockSize: 148,
+                padding: 'var(--space-5)',
+                minBlockSize: 178,
                 background: owned ? 'var(--surface-raised)' : 'var(--surface)',
                 opacity: owned ? 1 : 0.45,
               }}
@@ -112,22 +112,22 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
               {owned ? (
                 <>
                   <div className={animating ? `toy-anim-${motion}` : undefined}>
-                    <WonderMiniatureArt id={item.id} size={62} />
+                    <WonderMiniatureArt id={item.id} size={84} />
                   </div>
-                  <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{item.name}</span>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{item.material}</span>
+                  <span style={{ fontWeight: 500, fontSize: '1.02rem' }}>{item.name}</span>
+                  <span style={{ fontSize: '0.86rem', color: 'var(--ink-muted)' }}>{item.material}</span>
                 </>
               ) : (
                 <>
                   <div
                     style={{
-                      width: 56,
-                      height: 56,
+                      width: 68,
+                      height: 68,
                       borderRadius: '50%',
                       border: '2px dashed var(--border-strong)',
                     }}
                   />
-                  <span style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Waiting</span>
+                  <span style={{ fontSize: '0.9rem', color: 'var(--ink-muted)' }}>Waiting</span>
                 </>
               )}
             </button>

@@ -206,7 +206,7 @@ export function OnboardingModal({
                   type="button"
                   aria-pressed={age === a}
                   className={age === a ? 'btn-primary' : ''}
-                  style={{ minInlineSize: 48 }}
+                  style={{ minInlineSize: 56, minBlockSize: 52, fontSize: '1.08rem', fontWeight: 500 }}
                   onClick={() => {
                     soundEngine.playTap();
                     setAge(a);
@@ -240,7 +240,7 @@ export function OnboardingModal({
                     setAvatarId(av.id);
                   }}
                 >
-                  <AvatarCharacter id={av.id} theme={theme} size={52} />
+                  <AvatarCharacter id={av.id} theme={theme} size={68} />
                   <span className="picture-tile-label">{av.label}</span>
                 </button>
               ))}
@@ -283,7 +283,7 @@ export function OnboardingModal({
                   aria-label={picId ? `Clear slot ${idx + 1} (${picId})` : `Empty slot ${idx + 1}`}
                   style={{ padding: 0 }}
                 >
-                  {picId ? <PictureArt id={picId} theme={theme} size={42} /> : <span className="tabular" style={{ color: 'var(--ink-muted)' }}>{idx + 1}</span>}
+                  {picId ? <PictureArt id={picId} theme={theme} size={52} /> : <span className="tabular" style={{ color: 'var(--ink-muted)', fontSize: '1.05rem' }}>{idx + 1}</span>}
                 </button>
               );
             })}
@@ -317,7 +317,7 @@ export function OnboardingModal({
                       : pic.label
                   }
                 >
-                  <PictureArt id={pic.id} theme={theme} size={36} />
+                  <PictureArt id={pic.id} theme={theme} size={52} />
                   <span className="picture-tile-label">{pic.label}</span>
                 </button>
               );

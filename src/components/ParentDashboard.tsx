@@ -299,7 +299,7 @@ export function ParentDashboard({
       {/* Header + Profile Switcher */}
       <div className="stage-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-          <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={54} />
+          <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={68} />
           <div>
             <h1>Parent Mode · {profile.name}</h1>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
@@ -1048,7 +1048,7 @@ export function ParentDashboard({
               <span>{profile.name}'s picture key (forward)</span>
               <div style={{ display: 'flex', gap: 6 }}>
                 {profile.pictureSequence.map((id, i) => (
-                  <PictureArt key={i} id={id} theme={profile.settings.theme} size={32} />
+                  <PictureArt key={i} id={id} theme={profile.settings.theme} size={42} />
                 ))}
               </div>
             </div>
@@ -1056,7 +1056,7 @@ export function ParentDashboard({
               <span>Parent Mode key (reverse)</span>
               <div style={{ display: 'flex', gap: 6 }}>
                 {[...profile.pictureSequence].reverse().map((id, i) => (
-                  <PictureArt key={i} id={id} theme={profile.settings.theme} size={32} />
+                  <PictureArt key={i} id={id} theme={profile.settings.theme} size={42} />
                 ))}
               </div>
             </div>

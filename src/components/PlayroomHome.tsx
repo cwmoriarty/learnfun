@@ -36,7 +36,7 @@ export function PlayroomHome({
       {/* Hero Flow Card + Signature Marble Jar */}
       <section className="hero-flow" aria-label="Playroom overview">
         <div className="card-raised flow-cta-card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
             <div
               className="tray"
               style={{
@@ -45,12 +45,12 @@ export function PlayroomHome({
                 flexShrink: 0,
               }}
             >
-              <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={64} />
+              <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={88} />
             </div>
             <div>
               <h1>Hi, {profile.name}</h1>
               {!isKawaii && (
-                <p style={{ color: 'var(--ink-secondary)', marginTop: 4 }}>
+                <p style={{ color: 'var(--ink-secondary)', marginTop: 6, fontSize: '1.05rem' }}>
                   Play 6 puzzles picked just for you.
                 </p>
               )}
@@ -70,11 +70,21 @@ export function PlayroomHome({
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-            <button type="button" className="btn-primary" style={{ minHeight: 52, paddingInline: 24 }} onClick={onStartFlowSet}>
-              <UiIcon name="play" size={16} />
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ minHeight: 60, paddingInline: 28, fontSize: '1.08rem' }}
+              onClick={onStartFlowSet}
+            >
+              <UiIcon name="play" size={20} />
               <span>Play 6 games</span>
             </button>
-            <button type="button" className="btn-soft" style={{ minHeight: 52 }} onClick={() => onStartFreePlay('marbles')}>
+            <button
+              type="button"
+              className="btn-soft"
+              style={{ minHeight: 60, paddingInline: 24, fontSize: '1.04rem' }}
+              onClick={() => onStartFreePlay('marbles')}
+            >
               <span>Free play</span>
             </button>
           </div>
@@ -103,8 +113,8 @@ export function PlayroomHome({
               className="freeplay-tile"
               onClick={() => onStartFreePlay(toy.id)}
             >
-              <div className="game-tile-icon" style={{ background: 'var(--surface-raised)' }}>
-                <GameIcon iconKey={toy.iconKey} size={26} />
+              <div className="game-tile-icon">
+                <GameIcon iconKey={toy.iconKey} size={38} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span className="game-tile-title">{toy.title}</span>
@@ -133,7 +143,7 @@ export function PlayroomHome({
               >
                 <div className="game-tile-top">
                   <div className="game-tile-icon">
-                    <GameIcon iconKey={game.iconKey} size={24} />
+                    <GameIcon iconKey={game.iconKey} size={34} />
                   </div>
                   <span className="game-tile-level tabular">Level {tier}</span>
                 </div>

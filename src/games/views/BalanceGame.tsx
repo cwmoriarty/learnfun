@@ -138,7 +138,7 @@ export function BalanceGame({
       <svg
         width="100%"
         viewBox="0 0 500 212"
-        style={{ maxWidth: 520, overflow: 'visible' }}
+        style={{ maxWidth: 640, overflow: 'visible' }}
         role="img"
         aria-label={`Balance beam. Left side: ${describeSide(puzzle.left)}. Right side: ${describeSide(puzzle.right)}.`}
       >
@@ -225,7 +225,7 @@ export function BalanceGame({
         <button
           type="button"
           className={selected === 'left' ? 'btn-primary' : ''}
-          style={{ minWidth: 124, minHeight: 58 }}
+          style={{ minWidth: 152, minHeight: 66, fontSize: '1.08rem' }}
           disabled={revealed}
           onClick={() => handleChoose('left')}
         >
@@ -234,7 +234,7 @@ export function BalanceGame({
         <button
           type="button"
           className={selected === 'balance' ? 'btn-primary' : ''}
-          style={{ minWidth: 124, minHeight: 58 }}
+          style={{ minWidth: 152, minHeight: 66, fontSize: '1.08rem' }}
           disabled={revealed}
           onClick={() => handleChoose('balance')}
         >
@@ -243,7 +243,7 @@ export function BalanceGame({
         <button
           type="button"
           className={selected === 'right' ? 'btn-primary' : ''}
-          style={{ minWidth: 124, minHeight: 58 }}
+          style={{ minWidth: 152, minHeight: 66, fontSize: '1.08rem' }}
           disabled={revealed}
           onClick={() => handleChoose('right')}
         >

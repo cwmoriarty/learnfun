@@ -171,7 +171,7 @@ export function EditProfileModal({
                   setAvatarId(av.id);
                 }}
               >
-                <AvatarCharacter id={av.id} theme={theme} size={48} />
+                <AvatarCharacter id={av.id} theme={theme} size={64} />
                 <span className="picture-tile-label">{av.label}</span>
               </button>
             ))}
@@ -223,7 +223,7 @@ export function EditProfileModal({
                       style={{ padding: 0 }}
                     >
                       {picId ? (
-                        <PictureArt id={picId} theme={theme} size={38} />
+                        <PictureArt id={picId} theme={theme} size={50} />
                       ) : (
                         <span className="tabular" style={{ color: 'var(--ink-muted)' }}>
                           {idx + 1}
@@ -253,7 +253,7 @@ export function EditProfileModal({
                       onClick={() => handlePickPicture(pic.id)}
                       aria-label={pic.label}
                     >
-                      <PictureArt id={pic.id} theme={theme} size={32} />
+                      <PictureArt id={pic.id} theme={theme} size={48} />
                       <span className="picture-tile-label">{pic.label}</span>
                     </button>
                   );

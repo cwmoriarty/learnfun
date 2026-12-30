@@ -60,13 +60,14 @@ const HOW_TO_COPY: Record<GameId, { line: string; step: string }> = {
 function HowToDiagram({ gameId }: { gameId: GameId }) {
   return (
     <svg
-      width="280"
-      height="112"
+      width="100%"
       viewBox="0 0 280 112"
       role="img"
       aria-label={`Visual guide for ${GAME_BY_ID[gameId].title}`}
       style={{
         display: 'block',
+        maxWidth: 380,
+        height: 'auto',
         marginInline: 'auto',
         background: 'var(--surface-raised)',
         borderRadius: 'var(--radius-card)',

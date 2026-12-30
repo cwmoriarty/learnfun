@@ -91,8 +91,8 @@ export function TrailsGame({
         style={{
           position: 'relative',
           width: '100%',
-          maxWidth: 560,
-          height: puzzle.nodes.length > 9 ? 360 : 320,
+          maxWidth: 660,
+          height: puzzle.nodes.length > 9 ? 420 : 376,
           background: 'var(--surface-raised)',
           border: 'var(--border-width) solid var(--border-strong)',
           borderRadius: 'var(--radius-card)',
@@ -146,12 +146,12 @@ export function TrailsGame({
                 left: `${node.xPct}%`,
                 top: `${node.yPct}%`,
                 transform: 'translate(-50%, -50%)',
-                width: 'clamp(44px, 11vw, 54px)',
-                height: 'clamp(44px, 11vw, 54px)',
-                minBlockSize: 44,
-                minInlineSize: 44,
+                width: 'clamp(52px, 12vw, 68px)',
+                height: 'clamp(52px, 12vw, 68px)',
+                minBlockSize: 52,
+                minInlineSize: 52,
                 padding: 0,
-                borderRadius: isSquare ? '10px' : '50%',
+                borderRadius: isSquare ? '14px' : '50%',
                 background: isVisited
                   ? 'var(--accent)'
                   : isSquare
@@ -166,7 +166,7 @@ export function TrailsGame({
                       ? 'var(--piece-blue)'
                       : 'var(--ink)',
                 fontWeight: 600,
-                fontSize: '0.96rem',
+                fontSize: '1.16rem',
                 boxShadow: highlightHint ? '0 0 0 4px var(--accent-tint)' : 'var(--shadow-sm)',
                 opacity: isVisited ? 0.94 : 1,
               }}

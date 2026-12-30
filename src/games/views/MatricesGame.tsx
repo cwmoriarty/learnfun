@@ -81,7 +81,7 @@ function MatrixGlyph({ spec }: { spec: MatrixCellSpec }) {
           ];
 
   return (
-    <svg width="72" height="72" viewBox="0 0 80 80" aria-hidden="true">
+    <svg width="88%" height="88%" viewBox="0 0 80 80" aria-hidden="true" style={{ display: 'block' }}>
       <defs>
         <pattern id={patId} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="6" height="6" fill="var(--surface)" />
@@ -225,7 +225,7 @@ export function MatricesGame({
             ) : solved || revealedWhy ? (
               <MatrixGlyph spec={puzzle.choices[puzzle.answerIndex]} />
             ) : (
-              <span style={{ fontSize: '1.5rem', color: 'var(--accent)', fontWeight: 500 }}>?</span>
+              <span style={{ fontSize: '2.1rem', color: 'var(--accent)', fontWeight: 500 }}>?</span>
             )}
           </div>
         ))}

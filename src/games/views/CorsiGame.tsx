@@ -189,8 +189,8 @@ export function CorsiGame({
         style={{
           position: 'relative',
           width: '100%',
-          maxWidth: 460,
-          height: 310,
+          maxWidth: 560,
+          height: 368,
           borderRadius: 'var(--radius-card)',
           background: 'var(--surface-raised)',
           border: 'var(--border-width) solid var(--border-strong)',
@@ -216,8 +216,8 @@ export function CorsiGame({
                 left: `${block.x}%`,
                 top: `${block.y}%`,
                 transform: 'translate(-50%, -50%)',
-                width: 56,
-                height: 56,
+                width: 'clamp(56px, 14vw, 72px)',
+                height: 'clamp(56px, 14vw, 72px)',
                 borderRadius: 'var(--radius-tile)',
                 background: isLit
                   ? 'var(--accent)'
@@ -229,6 +229,7 @@ export function CorsiGame({
                   showHintFirst || isLit || tappedOrder !== -1 ? 'var(--accent)' : 'var(--border-strong)',
                 color: isLit ? 'var(--on-accent)' : 'var(--ink)',
                 fontWeight: 600,
+                fontSize: '1.2rem',
               }}
             >
               {tappedOrder !== -1 ? tappedOrder + 1 : ''}

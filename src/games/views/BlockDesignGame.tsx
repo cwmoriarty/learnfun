@@ -124,7 +124,7 @@ export function BlockDesignGame({
     }
   };
 
-  const tileSize = puzzle.size === 2 ? 74 : 58;
+  const tileSize = puzzle.size === 2 ? 96 : 74;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
@@ -247,7 +247,7 @@ export function BlockDesignGame({
                   : undefined,
             }}
           >
-            <KohsTileSvg face={face} size={34} />
+            <KohsTileSvg face={face} size={48} />
           </button>
         ))}
       </div>

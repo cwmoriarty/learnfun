@@ -331,7 +331,7 @@ export function App() {
 
       <header className="topbar no-print">
         <div className="topbar-brand">
-          <BrandMark />
+          <BrandMark size={34} />
           <span>learnfun</span>
         </div>
 
@@ -376,7 +376,7 @@ export function App() {
                 }))
               }
             >
-              <UiIcon name={soundEnabled ? 'sound_on' : 'sound_off'} />
+              <UiIcon name={soundEnabled ? 'sound_on' : 'sound_off'} size={20} />
             </button>
           )}
 
@@ -389,7 +389,7 @@ export function App() {
                 setView({ kind: 'lock' });
               }}
             >
-              <UiIcon name="lock" />
+              <UiIcon name="lock" size={19} />
               <span>{view.kind === 'parent' ? 'Exit Parent' : 'Sign out'}</span>
             </button>
           )}

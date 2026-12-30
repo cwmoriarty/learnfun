@@ -158,25 +158,35 @@ export function PictureLockScreen({
               subtext="Tap them forwards to play, or backwards for grown-ups."
             />
           ) : null}
-          <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }} aria-hidden="true">
-            <AvatarCharacter id="raccoon" theme={theme} size={68} />
-            <AvatarCharacter id="penguin" theme={theme} size={68} />
-            <AvatarCharacter id="fox" theme={theme} size={68} />
-            <AvatarCharacter id="dragon" theme={theme} size={68} />
-            <AvatarCharacter id="sparky" theme={theme} size={68} />
+          <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', justifyContent: 'center' }} aria-hidden="true">
+            <AvatarCharacter id="raccoon" theme={theme} size={88} />
+            <AvatarCharacter id="penguin" theme={theme} size={88} />
+            <AvatarCharacter id="fox" theme={theme} size={88} />
+            <AvatarCharacter id="dragon" theme={theme} size={88} />
+            <AvatarCharacter id="sparky" theme={theme} size={88} />
           </div>
           {!isKawaii && (
-            <p style={{ color: 'var(--ink-secondary)', maxWidth: 400 }}>
+            <p style={{ color: 'var(--ink-secondary)', maxWidth: 440, fontSize: '1.05rem' }}>
               Calm puzzles and open play for ages 4 to 10.
             </p>
           )}
-          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button type="button" className="btn-primary" onClick={onOpenOnboarding}>
-              <UiIcon name="plus" />
+          <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ minHeight: 58, paddingInline: 26, fontSize: '1.06rem' }}
+              onClick={onOpenOnboarding}
+            >
+              <UiIcon name="plus" size={20} />
               <span>Add first player</span>
             </button>
-            <button type="button" className="btn-quiet" onClick={onOpenJoinSync}>
-              <UiIcon name="cloud" />
+            <button
+              type="button"
+              className="btn-quiet"
+              style={{ minHeight: 58, paddingInline: 20, fontSize: '1.02rem' }}
+              onClick={onOpenJoinSync}
+            >
+              <UiIcon name="cloud" size={20} />
               <span>Sync family</span>
             </button>
           </div>
@@ -209,12 +219,12 @@ export function PictureLockScreen({
                   className={`lock-slot ${id ? 'filled' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
                 >
                   {id ? (
-                    <PictureArt id={id} theme={theme} size={44} />
+                    <PictureArt id={id} theme={theme} size={56} />
                   ) : (
                     <span
                       style={{
-                        width: 10,
-                        height: 10,
+                        width: 12,
+                        height: 12,
                         borderRadius: '50%',
                         background: 'var(--border-strong)',
                       }}
@@ -244,7 +254,7 @@ export function PictureLockScreen({
                 onClick={() => handleTapPicture(pic.id, pic.label)}
                 aria-label={pic.label}
               >
-                <PictureArt id={pic.id} theme={theme} size={46} />
+                <PictureArt id={pic.id} theme={theme} size={64} />
                 <span className="picture-tile-label">{pic.label}</span>
               </button>
             ))}

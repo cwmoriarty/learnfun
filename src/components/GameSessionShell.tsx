@@ -96,7 +96,7 @@ function MiniMarbleJar({
       title={`${count} of ${threshold} marbles to a new toy`}
       aria-label={`${count} of ${threshold} marbles to a new toy`}
     >
-      <svg width="24" height="30" viewBox="0 0 42 44" aria-hidden="true">
+      <svg width="32" height="38" viewBox="0 0 42 44" aria-hidden="true">
         <rect
           x="11"
           y="2"
@@ -128,7 +128,7 @@ function MiniMarbleJar({
           );
         })}
       </svg>
-      <span className="tabular" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+      <span className="tabular" style={{ fontSize: '0.98rem', fontWeight: 600 }}>
         {count}/{threshold}
       </span>
     </div>
@@ -428,9 +428,9 @@ export function GameSessionShell({
       onClick={() => soundEngine.speakNow(meta.shortCue)}
       aria-label="Read directions aloud"
       title="Read aloud"
-      style={{ minBlockSize: 36, minInlineSize: 36, padding: '4px 10px', fontSize: '0.84rem' }}
+      style={{ minBlockSize: 42, minInlineSize: 42, padding: '6px 14px', fontSize: '0.92rem' }}
     >
-      <UiIcon name="sound_on" size={16} />
+      <UiIcon name="sound_on" size={18} />
       <span>Listen</span>
     </button>
   );
@@ -439,12 +439,12 @@ export function GameSessionShell({
     <div className="stage-shell">
       <div className="stage-header">
         <button type="button" className="btn-quiet" onClick={onExit}>
-          <UiIcon name="back" />
+          <UiIcon name="back" size={20} />
           <span>Back</span>
         </button>
 
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-          <h1 style={{ fontSize: '1.25rem' }}>{meta.title}</h1>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+          <h1 style={{ fontSize: 'clamp(1.35rem, 2.4vw, 1.7rem)' }}>{meta.title}</h1>
           {mode.kind === 'flow' ? (
             <div className="wave-dots" aria-label={`Puzzle ${stepIdx + 1} of ${mode.steps.length}`}>
               {mode.steps.map((s, i) => (
@@ -456,7 +456,7 @@ export function GameSessionShell({
               ))}
             </div>
           ) : (
-            <span className="tabular" style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+            <span className="tabular" style={{ fontSize: '0.92rem', color: 'var(--ink-muted)' }}>
               Level {activeStep.difficulty}
             </span>
           )}
@@ -478,7 +478,7 @@ export function GameSessionShell({
             aria-label="How to play"
             title="How to play"
           >
-            <UiIcon name="help" />
+            <UiIcon name="help" size={22} />
           </button>
           {maxHints > 0 && (
             <button
@@ -491,7 +491,7 @@ export function GameSessionShell({
               }}
               aria-label="Hint"
             >
-              <UiIcon name="hint" />
+              <UiIcon name="hint" size={20} />
               <span>Hint</span>
             </button>
           )}
@@ -518,7 +518,7 @@ export function GameSessionShell({
             flexWrap: 'wrap',
           }}
         >
-          <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '0.94rem' }}>
+          <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '1.06rem', fontWeight: 500 }}>
             {meta.shortCue}
           </p>
           {listenButton}
@@ -600,15 +600,15 @@ export function GameSessionShell({
             <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
               {betweenState.finishedFlow ? (
                 <>
-                  <button type="button" className="btn-primary" onClick={onExit}>
+                  <button type="button" className="btn-primary" style={{ minHeight: 56, paddingInline: 28, fontSize: '1.05rem' }} onClick={onExit}>
                     Back
                   </button>
-                  <button type="button" className="btn-soft" onClick={onOpenFreePlay}>
+                  <button type="button" className="btn-soft" style={{ minHeight: 56, paddingInline: 24, fontSize: '1.02rem' }} onClick={onOpenFreePlay}>
                     Free play
                   </button>
                 </>
               ) : (
-                <button type="button" className="btn-primary" onClick={handleNext}>
+                <button type="button" className="btn-primary" style={{ minHeight: 56, paddingInline: 30, fontSize: '1.06rem' }} onClick={handleNext}>
                   {betweenState.retrySameStep ? 'Try a fresh one' : 'Next puzzle'}
                 </button>
               )}

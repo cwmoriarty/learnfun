@@ -34,14 +34,14 @@ function FishOrArrow({
       aria-hidden="true"
       style={{
         width: '100%',
-        maxWidth: 62,
+        maxWidth: 88,
         height: 'auto',
         aspectRatio: '64 / 60',
         flex: '1 1 0',
         minWidth: 0,
-        outline: isCenter && highlightCenter ? '2px dashed var(--accent)' : 'none',
-        outlineOffset: 3,
-        borderRadius: 8,
+        outline: isCenter && highlightCenter ? '2.5px dashed var(--accent)' : 'none',
+        outlineOffset: 4,
+        borderRadius: 10,
       }}
     >
       {isCenter && <circle cx="32" cy="6" r="3" fill="var(--accent)" opacity="0.7" />}
@@ -210,11 +210,11 @@ export function FlankerGame({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: difficulty >= 7 ? 4 : 8,
-          padding: 'var(--space-4) var(--space-3)',
+          gap: difficulty >= 7 ? 6 : 12,
+          padding: 'var(--space-5) var(--space-4)',
           width: '100%',
-          maxWidth: 440,
-          minBlockSize: 100,
+          maxWidth: 560,
+          minBlockSize: 132,
         }}
         role="img"
         aria-label={
@@ -251,7 +251,7 @@ export function FlankerGame({
       <div className="choice-row">
         <button
           type="button"
-          style={{ minWidth: 132, minHeight: 62, fontSize: '1rem' }}
+          style={{ minWidth: 164, minHeight: 72, fontSize: '1.14rem', fontWeight: 500 }}
           disabled={phase !== 'stimulus'}
           onClick={() => respond('left')}
         >
@@ -259,7 +259,7 @@ export function FlankerGame({
         </button>
         <button
           type="button"
-          style={{ minWidth: 132, minHeight: 62, fontSize: '1rem' }}
+          style={{ minWidth: 164, minHeight: 72, fontSize: '1.14rem', fontWeight: 500 }}
           disabled={phase !== 'stimulus'}
           onClick={() => respond('right')}
         >
