@@ -16,6 +16,7 @@ import { soundEngine } from '../engine/audio';
 import { UiIcon } from './Icons';
 import { ErrorBoundary } from './ErrorBoundary';
 import { GameHowToPlayModal } from './GameHowToPlayModal';
+import { KawaiiGuideBubble, type KawaiiMood } from './KawaiiGuide';
 
 import { MatricesGame } from '../games/views/MatricesGame';
 import { BalanceGame } from '../games/views/BalanceGame';
@@ -361,6 +362,8 @@ export function GameSessionShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [betweenState, helpOpen, sunsetReached, pendingSunset, stepIdx]);
 
+  const isKawaii = profile.settings.theme === 'kawaii70s';
+
   if (sunsetReached) {
     return (
       <div className="stage-shell">
@@ -376,9 +379,18 @@ export function GameSessionShell({
           }}
         >
           <h1>Time for a break</h1>
-          <p style={{ color: 'var(--ink-secondary)', maxWidth: 420 }}>
-            Your marbles and toys are saved for next time.
-          </p>
+          {isKawaii ? (
+            <KawaiiGuideBubble
+              theme={profile.settings.theme}
+              character="poko"
+              mood="calm"
+              message="Great work today! Your marbles and toys are saved for next time."
+            />
+          ) : (
+            <p style={{ color: 'var(--ink-secondary)', maxWidth: 420 }}>
+              Your marbles and toys are saved for next time.
+            </p>
+          )}
           <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
             <button type="button" className="btn-primary" onClick={onExit}>
               Done for now
@@ -398,6 +410,30 @@ export function GameSessionShell({
       </div>
     );
   }
+
+  const momoCueMood: KawaiiMood = betweenState
+    ? betweenState.tone === 'good'
+      ? 'happy'
+      : betweenState.tone === 'warn'
+        ? 'calm'
+        : 'guide'
+    : hintLevel > 0
+      ? 'idea'
+      : 'curious';
+
+  const listenButton = (
+    <button
+      type="button"
+      className="btn-quiet"
+      onClick={() => soundEngine.speakNow(meta.shortCue)}
+      aria-label="Read directions aloud"
+      title="Read aloud"
+      style={{ minBlockSize: 36, minInlineSize: 36, padding: '4px 10px', fontSize: '0.84rem' }}
+    >
+      <UiIcon name="sound_on" size={16} />
+      <span>Listen</span>
+    </button>
+  );
 
   return (
     <div className="stage-shell">
@@ -462,39 +498,54 @@ export function GameSessionShell({
         </div>
       </div>
 
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 'var(--space-2)',
-          flexWrap: 'wrap',
-        }}
-      >
-        <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '0.94rem' }}>
-          {meta.shortCue}
-        </p>
-        <button
-          type="button"
-          className="btn-quiet"
-          onClick={() => soundEngine.speakNow(meta.shortCue)}
-          aria-label="Read directions aloud"
-          title="Read aloud"
-          style={{ minBlockSize: 36, minInlineSize: 36, padding: '4px 10px', fontSize: '0.84rem' }}
+      {isKawaii ? (
+        <KawaiiGuideBubble
+          theme={profile.settings.theme}
+          character="momo"
+          mood={momoCueMood}
+          tone={hintLevel > 0 && !betweenState ? 'idea' : 'neutral'}
+          compact
+          message={hintLevel > 0 && !betweenState ? `Clue on! ${meta.shortCue}` : meta.shortCue}
+          action={listenButton}
+        />
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 'var(--space-2)',
+            flexWrap: 'wrap',
+          }}
         >
-          <UiIcon name="sound_on" size={16} />
-          <span>Listen</span>
-        </button>
-      </div>
+          <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '0.94rem' }}>
+            {meta.shortCue}
+          </p>
+          {listenButton}
+        </div>
+      )}
 
       <div className="tray stage-board">
         {breathPause && (
           <div className="breath-overlay" role="status" aria-live="polite">
-            <div className="breath-ring" />
-            <h2>Hold on, look closely</h2>
-            <p style={{ color: 'var(--ink-secondary)' }}>
-              Take a slow breath. Guessing fast skips the marble.
-            </p>
+            {isKawaii ? (
+              <KawaiiGuideBubble
+                theme={profile.settings.theme}
+                character="poko"
+                mood="calm"
+                tone="warn"
+                message="Hold on, look closely!"
+                subtext="Take a slow breath. Guessing fast skips the marble."
+              />
+            ) : (
+              <>
+                <div className="breath-ring" />
+                <h2>Hold on, look closely</h2>
+                <p style={{ color: 'var(--ink-secondary)' }}>
+                  Take a slow breath. Guessing fast skips the marble.
+                </p>
+              </>
+            )}
           </div>
         )}
 
@@ -525,9 +576,27 @@ export function GameSessionShell({
               borderTop: 'var(--border-width) solid var(--border)',
             }}
           >
-            <div className={`feedback-banner ${betweenState.tone}`} role="status">
-              {betweenState.message}
-            </div>
+            {isKawaii ? (
+              <KawaiiGuideBubble
+                theme={profile.settings.theme}
+                character="tama"
+                mood={
+                  betweenState.tone === 'good'
+                    ? 'happy'
+                    : betweenState.tone === 'warn'
+                      ? 'calm'
+                      : 'guide'
+                }
+                tone={betweenState.tone}
+                compact
+                live="polite"
+                message={betweenState.message}
+              />
+            ) : (
+              <div className={`feedback-banner ${betweenState.tone}`} role="status">
+                {betweenState.message}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
               {betweenState.finishedFlow ? (
                 <>
@@ -551,6 +620,7 @@ export function GameSessionShell({
       <GameHowToPlayModal
         open={helpOpen}
         gameId={activeStep.gameId}
+        theme={profile.settings.theme}
         onClose={() => setHelpOpen(false)}
       />
     </div>

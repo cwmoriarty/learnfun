@@ -8,6 +8,7 @@ import {
 } from '../engine/pictureAuth';
 import { PictureArt, UiIcon } from './Icons';
 import { AvatarCharacter } from './AvatarArt';
+import { KawaiiGuideBubble, type KawaiiMood } from './KawaiiGuide';
 import { soundEngine } from '../engine/audio';
 
 interface PictureLockScreenProps {
@@ -102,15 +103,36 @@ export function PictureLockScreen({
     }
   };
 
+  const isKawaii = theme === 'kawaii70s';
+  const remainingCount = PASSWORD_LENGTH - entered.length;
+  const kawaiiLockMood: KawaiiMood =
+    status.tone === 'good'
+      ? 'happy'
+      : status.tone === 'warn'
+        ? 'calm'
+        : entered.length > 0
+          ? 'curious'
+          : 'guide';
+  const kawaiiLockMessage =
+    status.tone === 'good'
+      ? status.text
+      : status.tone === 'warn'
+        ? 'Try again! Take your time.'
+        : entered.length > 0 && remainingCount > 0
+          ? `${remainingCount} more ${remainingCount === 1 ? 'picture' : 'pictures'}!`
+          : 'Tap your 4 pictures in order!';
+
   return (
     <div className="lock-layout">
       <div className="lock-header">
         <h1>{profiles.length === 0 ? 'learnfun' : 'Tap your pictures'}</h1>
-        <p style={{ color: 'var(--ink-secondary)', maxWidth: 460 }}>
-          {profiles.length === 0
-            ? 'Make a player profile and pick 4 pictures. Tap them backwards for Parent Mode.'
-            : 'Forwards to play. Backwards for grown-ups.'}
-        </p>
+        {!isKawaii && (
+          <p style={{ color: 'var(--ink-secondary)', maxWidth: 460 }}>
+            {profiles.length === 0
+              ? 'Make a player profile and pick 4 pictures. Tap them backwards for Parent Mode.'
+              : 'Forwards to play. Backwards for grown-ups.'}
+          </p>
+        )}
       </div>
 
       {profiles.length === 0 ? (
@@ -125,6 +147,15 @@ export function PictureLockScreen({
             textAlign: 'center',
           }}
         >
+          {isKawaii ? (
+            <KawaiiGuideBubble
+              theme={theme}
+              character="momo"
+              mood="guide"
+              message="Let's pick a character and 4 secret pictures!"
+              subtext="Tap them forwards to play, or backwards for grown-ups."
+            />
+          ) : null}
           <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }} aria-hidden="true">
             <AvatarCharacter id="raccoon" theme={theme} size={68} />
             <AvatarCharacter id="penguin" theme={theme} size={68} />
@@ -132,9 +163,11 @@ export function PictureLockScreen({
             <AvatarCharacter id="dragon" theme={theme} size={68} />
             <AvatarCharacter id="sparky" theme={theme} size={68} />
           </div>
-          <p style={{ color: 'var(--ink-secondary)', maxWidth: 400 }}>
-            Calm puzzles and open play for ages 4 to 10.
-          </p>
+          {!isKawaii && (
+            <p style={{ color: 'var(--ink-secondary)', maxWidth: 400 }}>
+              Calm puzzles and open play for ages 4 to 10.
+            </p>
+          )}
           <button type="button" className="btn-primary" onClick={onOpenOnboarding}>
             <UiIcon name="plus" />
             <span>Add first player</span>
@@ -142,6 +175,23 @@ export function PictureLockScreen({
         </div>
       ) : (
         <div className="tray" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          {isKawaii && (
+            <KawaiiGuideBubble
+              theme={theme}
+              character="momo"
+              mood={kawaiiLockMood}
+              tone={status.tone}
+              compact
+              live="polite"
+              message={kawaiiLockMessage}
+              subtext={
+                status.tone === 'neutral' && entered.length === 0
+                  ? 'Forwards to play. Backwards for grown-ups.'
+                  : undefined
+              }
+            />
+          )}
+
           <div className="lock-slots" aria-label="Entered picture sequence">
             {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
               const id = entered[idx];
@@ -167,13 +217,15 @@ export function PictureLockScreen({
             })}
           </div>
 
-          <div
-            className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
-            role="status"
-            aria-live="polite"
-          >
-            {status.text}
-          </div>
+          {!isKawaii && (
+            <div
+              className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
+              role="status"
+              aria-live="polite"
+            >
+              {status.text}
+            </div>
+          )}
 
           <div className="picture-grid" role="group" aria-label="Picture password board">
             {pictures.map((pic) => (

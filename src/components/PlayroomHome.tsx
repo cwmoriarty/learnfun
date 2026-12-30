@@ -3,6 +3,7 @@ import { KID_DOMAIN_LABELS, ratingToDifficulty } from '../engine/adaptive';
 import { FREE_PLAY_TOYS, GAMES } from '../games/registry';
 import { GameIcon, UiIcon } from './Icons';
 import { AvatarCharacter } from './AvatarArt';
+import { KawaiiGuideBubble } from './KawaiiGuide';
 import { ProgressVessel } from './ProgressVessel';
 
 interface PlayroomHomeProps {
@@ -20,6 +21,16 @@ export function PlayroomHome({
   onStartFreePlay,
   onOpenWonderShelf,
 }: PlayroomHomeProps) {
+  const isKawaii = profile.settings.theme === 'kawaii70s';
+  const marblesLeft = Math.max(0, profile.nextCapsuleThreshold - profile.marblesTowardCapsule);
+  const pokoMood = marblesLeft === 1 ? 'happy' : 'guide';
+  const pokoMessage =
+    marblesLeft === 1
+      ? 'Just 1 more marble to find a new toy!'
+      : profile.marbleCount === 0
+        ? `Ready for 6 fun puzzles, ${profile.name}?`
+        : `Let's play 6 puzzles picked just for you!`;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       {/* Hero Flow Card + Signature Marble Jar */}
@@ -38,11 +49,25 @@ export function PlayroomHome({
             </div>
             <div>
               <h1>Hi, {profile.name}</h1>
-              <p style={{ color: 'var(--ink-secondary)', marginTop: 4 }}>
-                Play 6 puzzles picked just for you.
-              </p>
+              {!isKawaii && (
+                <p style={{ color: 'var(--ink-secondary)', marginTop: 4 }}>
+                  Play 6 puzzles picked just for you.
+                </p>
+              )}
             </div>
           </div>
+
+          {isKawaii && (
+            <KawaiiGuideBubble
+              theme={profile.settings.theme}
+              character="poko"
+              mood={pokoMood}
+              tone={marblesLeft === 1 ? 'good' : 'neutral'}
+              align="start"
+              compact
+              message={pokoMessage}
+            />
+          )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             <button type="button" className="btn-primary" style={{ minHeight: 52, paddingInline: 24 }} onClick={onStartFlowSet}>

@@ -1099,6 +1099,177 @@ dialog.learnfun-dialog::backdrop {
   display: block;
 }
 
+/* ==========================================================================
+   1970s Kawaii Workbook Manga Guide & Speech Bubbles
+   ========================================================================== */
+.kawaii-guide-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+}
+
+.kawaii-guide-row.align-start {
+  margin-inline: 0;
+  max-width: 100%;
+}
+
+.kawaii-guide-row.compact {
+  gap: 8px;
+  max-width: 560px;
+}
+
+.kawaii-mascot-wrap {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kawaii-mascot-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.kawaii-bubble {
+  --bubble-bg: #fffdf5;
+  --bubble-border: var(--ink);
+  --bubble-shadow: rgba(201, 63, 50, 0.18);
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--bubble-bg);
+  border: 2px solid var(--bubble-border);
+  border-radius: 20px;
+  padding: 12px 16px;
+  box-shadow: 3px 3px 0 var(--bubble-shadow);
+  text-align: left;
+}
+
+.kawaii-bubble.compact {
+  padding: 9px 14px;
+  border-radius: 18px;
+}
+
+.kawaii-bubble.tone-good {
+  --bubble-bg: #eef7f4;
+  --bubble-border: var(--good);
+  --bubble-shadow: rgba(34, 114, 101, 0.22);
+}
+
+.kawaii-bubble.tone-warn {
+  --bubble-bg: #fdf5e4;
+  --bubble-border: var(--warn);
+  --bubble-shadow: rgba(196, 126, 24, 0.22);
+}
+
+.kawaii-bubble.tone-idea {
+  --bubble-bg: #fff9e6;
+  --bubble-border: var(--piece-yellow);
+  --bubble-shadow: rgba(220, 154, 34, 0.24);
+}
+
+.kawaii-bubble-tail {
+  position: absolute;
+  left: -13px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.kawaii-bubble-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.kawaii-bubble-copy {
+  flex: 1;
+  min-width: 150px;
+}
+
+.kawaii-bubble-text {
+  font-size: 0.96rem;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.kawaii-bubble.tone-good .kawaii-bubble-text {
+  color: var(--good);
+}
+
+.kawaii-bubble.tone-warn .kawaii-bubble-text {
+  color: var(--warn);
+}
+
+.kawaii-bubble-sub {
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.kawaii-bubble-action {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 440px) {
+  .kawaii-guide-row {
+    gap: 8px;
+  }
+  .kawaii-bubble {
+    padding: 10px 12px;
+  }
+  .kawaii-bubble-copy {
+    min-width: 120px;
+  }
+  .kawaii-bubble-text {
+    font-size: 0.9rem;
+  }
+}
+
+/* Single short compositor-only entrance micro-motion when prompt/mood updates */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='true']) .kawaii-bubble {
+    animation: kawaii-bubble-pop 220ms var(--ease-standard) both;
+  }
+
+  :root:not([data-reduced-motion='true']) .kawaii-mascot-wrap {
+    animation: kawaii-mascot-nod 260ms var(--ease-standard) both;
+  }
+}
+
+@keyframes kawaii-bubble-pop {
+  from {
+    opacity: 0.55;
+    transform: translateX(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes kawaii-mascot-nod {
+  0% {
+    transform: translateY(3px) scale(0.97);
+  }
+  65% {
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
 /* Print stylesheet for Specialist / IEP Summary */
 @media print {
   .no-print,

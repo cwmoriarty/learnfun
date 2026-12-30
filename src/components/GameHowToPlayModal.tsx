@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import type { GameId } from '../types/models';
+import type { GameId, ThemeId } from '../types/models';
 import { GAME_BY_ID } from '../games/registry';
 import { ModalDialog } from './ModalDialog';
 import { UiIcon } from './Icons';
+import { KawaiiGuideBubble } from './KawaiiGuide';
 import { soundEngine } from '../engine/audio';
 
 const HOW_TO_COPY: Record<GameId, { line: string; step: string }> = {
@@ -226,14 +227,17 @@ function HowToDiagram({ gameId }: { gameId: GameId }) {
 export function GameHowToPlayModal({
   open,
   gameId,
+  theme = 'montessori',
   onClose,
 }: {
   open: boolean;
   gameId: GameId;
+  theme?: ThemeId;
   onClose: () => void;
 }) {
   const meta = GAME_BY_ID[gameId];
   const copy = HOW_TO_COPY[gameId];
+  const isKawaii = theme === 'kawaii70s';
 
   useEffect(() => {
     if (open) {
@@ -264,8 +268,22 @@ export function GameHowToPlayModal({
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', textAlign: 'center' }}>
         <HowToDiagram gameId={gameId} />
-        <p style={{ color: 'var(--ink)', fontSize: '1rem' }}>{copy.line}</p>
-        <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>{copy.step}</p>
+        {isKawaii ? (
+          <KawaiiGuideBubble
+            theme={theme}
+            character="poko"
+            mood="idea"
+            align="start"
+            compact
+            message={copy.line}
+            subtext={copy.step}
+          />
+        ) : (
+          <>
+            <p style={{ color: 'var(--ink)', fontSize: '1rem' }}>{copy.line}</p>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>{copy.step}</p>
+          </>
+        )}
       </div>
     </ModalDialog>
   );

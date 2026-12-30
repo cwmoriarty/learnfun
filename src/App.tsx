@@ -20,6 +20,7 @@ import { soundEngine } from './engine/audio';
 import { FREE_PLAY_TOYS } from './games/registry';
 
 import { BrandMark, UiIcon } from './components/Icons';
+import { KawaiiGuideBubble } from './components/KawaiiGuide';
 import { PictureLockScreen } from './components/PictureLockScreen';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PlayroomHome } from './components/PlayroomHome';
@@ -428,6 +429,22 @@ export function App() {
               </div>
             </div>
 
+            {activeTheme === 'kawaii70s' && (
+              <KawaiiGuideBubble
+                theme={activeTheme}
+                character="tama"
+                mood="happy"
+                compact
+                message={
+                  view.toyId === 'marbles'
+                    ? 'Drop marbles and move pegs to hear the chimes!'
+                    : view.toyId === 'atelier'
+                      ? 'Place wooden shapes and build anything you like!'
+                      : 'Tap beads on the loom to weave a calm tune!'
+                }
+              />
+            )}
+
             {view.toyId === 'marbles' && <MarbleChimeBoard theme={activeTheme} />}
             {view.toyId === 'atelier' && <PatternAtelier />}
             {view.toyId === 'loom' && <SoundLoom />}
@@ -437,6 +454,7 @@ export function App() {
         {view.kind === 'shelf' && activeProfile && (
           <WonderShelfView
             ownedIds={activeProfile.wonderShelfIds}
+            theme={activeTheme}
             onBack={() => setView({ kind: 'playroom', profileId: activeProfile.id })}
           />
         )}
@@ -522,6 +540,7 @@ export function App() {
 
       <CapsuleRevealDialog
         item={revealedWonder}
+        theme={activeTheme}
         inActiveSession={view.kind === 'session'}
         onClose={() => setRevealedWonder(null)}
         onVisitShelf={() => {

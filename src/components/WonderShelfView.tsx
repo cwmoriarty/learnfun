@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ThemeId } from '../types/models';
 import { WONDER_ITEMS } from '../engine/wonderShelf';
 import { WonderMiniatureArt, UiIcon } from './Icons';
+import { KawaiiGuideBubble } from './KawaiiGuide';
 import { soundEngine } from '../engine/audio';
 
 const TOY_MOTION: Record<string, 'spin' | 'swing' | 'hop' | 'pulse'> = {
@@ -26,10 +28,11 @@ const TOY_MOTION: Record<string, 'spin' | 'swing' | 'hop' | 'pulse'> = {
 
 interface WonderShelfViewProps {
   ownedIds: string[];
+  theme?: ThemeId;
   onBack: () => void;
 }
 
-export function WonderShelfView({ ownedIds, onBack }: WonderShelfViewProps) {
+export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: WonderShelfViewProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const ownedSet = new Set(ownedIds);
@@ -64,6 +67,20 @@ export function WonderShelfView({ ownedIds, onBack }: WonderShelfViewProps) {
           </p>
         </div>
       </div>
+
+      {theme === 'kawaii70s' && (
+        <KawaiiGuideBubble
+          theme={theme}
+          character="tama"
+          mood={ownedIds.length > 0 ? 'happy' : 'guide'}
+          compact
+          message={
+            ownedIds.length > 0
+              ? 'Tap any toy on the shelf to play its sound!'
+              : 'Fill your marble jar in puzzles to find your first toy!'
+          }
+        />
+      )}
 
       <div
         className="tray"

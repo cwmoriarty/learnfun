@@ -1,6 +1,8 @@
 import { WonderMiniatureArt } from './Icons';
 import { ModalDialog } from './ModalDialog';
+import { KawaiiGuideBubble } from './KawaiiGuide';
 import type { WonderItem } from '../engine/wonderShelf';
+import type { ThemeId } from '../types/models';
 
 interface ProgressVesselProps {
   marbleCount: number;
@@ -100,6 +102,7 @@ export function ProgressVessel({
 
 interface CapsuleRevealDialogProps {
   item: WonderItem | null;
+  theme?: ThemeId;
   inActiveSession?: boolean;
   onClose: () => void;
   onVisitShelf: () => void;
@@ -107,10 +110,12 @@ interface CapsuleRevealDialogProps {
 
 export function CapsuleRevealDialog({
   item,
+  theme = 'montessori',
   inActiveSession = false,
   onClose,
   onVisitShelf,
 }: CapsuleRevealDialogProps) {
+  const isKawaii = theme === 'kawaii70s';
   return (
     <ModalDialog
       open={item !== null}
@@ -162,11 +167,26 @@ export function CapsuleRevealDialog({
               {item.material} · {item.interactionNote}
             </p>
           </div>
-          <p style={{ color: 'var(--ink-muted)', fontSize: '0.86rem' }}>
-            {inActiveSession
-              ? 'It is waiting on your toy shelf.'
-              : 'Earned by taking your time to think.'}
-          </p>
+          {isKawaii ? (
+            <KawaiiGuideBubble
+              theme={theme}
+              character="momo"
+              mood="happy"
+              tone="good"
+              compact
+              message={
+                inActiveSession
+                  ? 'Yay! Your new toy is waiting on the shelf!'
+                  : 'Yay! You earned a new toy by thinking carefully!'
+              }
+            />
+          ) : (
+            <p style={{ color: 'var(--ink-muted)', fontSize: '0.86rem' }}>
+              {inActiveSession
+                ? 'It is waiting on your toy shelf.'
+                : 'Earned by taking your time to think.'}
+            </p>
+          )}
         </div>
       ) : null}
     </ModalDialog>

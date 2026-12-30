@@ -10,6 +10,7 @@ import {
 import { ModalDialog } from './ModalDialog';
 import { PictureArt } from './Icons';
 import { AvatarCharacter } from './AvatarArt';
+import { KawaiiGuideBubble, type KawaiiMood, type KawaiiTone } from './KawaiiGuide';
 import { soundEngine } from '../engine/audio';
 
 interface OnboardingModalProps {
@@ -95,6 +96,27 @@ export function OnboardingModal({
   };
 
   const validation = validateNewSequence(sequence, existingProfiles, familySalt);
+  const isKawaii = theme === 'kawaii70s';
+  const remainingPics = PASSWORD_LENGTH - sequence.length;
+  const passwordMood: KawaiiMood = hint
+    ? 'calm'
+    : sequence.length === PASSWORD_LENGTH && validation.valid
+      ? 'happy'
+      : sequence.length > 0
+        ? 'curious'
+        : 'guide';
+  const passwordTone: KawaiiTone = hint
+    ? 'warn'
+    : sequence.length === PASSWORD_LENGTH && validation.valid
+      ? 'good'
+      : 'neutral';
+  const passwordMessage = hint
+    ? hint
+    : sequence.length === PASSWORD_LENGTH && validation.valid
+      ? `All set! Tap them backwards for Parent Mode.`
+      : sequence.length > 0
+        ? `Pick ${remainingPics} more ${remainingPics === 1 ? 'picture' : 'pictures'}!`
+        : 'Pick 4 pictures! Backwards opens Parent Mode.';
 
   return (
     <ModalDialog
@@ -145,6 +167,20 @@ export function OnboardingModal({
     >
       {step === 'details' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          {isKawaii && (
+            <KawaiiGuideBubble
+              theme={theme}
+              character="tama"
+              mood={name.trim() ? 'happy' : 'guide'}
+              align="start"
+              compact
+              message={
+                name.trim()
+                  ? `Hi ${name.trim()}! Pick your age and favorite character.`
+                  : 'What is your name? Pick an age and a character too!'
+              }
+            />
+          )}
           <div className="field-group">
             <label htmlFor="child-name-input" style={{ fontWeight: 500 }}>
               Name or nickname
@@ -213,9 +249,22 @@ export function OnboardingModal({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)' }}>
-            Pick 4 pictures. Forwards to play. Backwards for grown-ups.
-          </p>
+          {isKawaii ? (
+            <KawaiiGuideBubble
+              theme={theme}
+              character="tama"
+              mood={passwordMood}
+              tone={passwordTone}
+              align="start"
+              compact
+              live="polite"
+              message={passwordMessage}
+            />
+          ) : (
+            <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)' }}>
+              Pick 4 pictures. Forwards to play. Backwards for grown-ups.
+            </p>
+          )}
 
           <div className="lock-slots" aria-label="Selected picture sequence">
             {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
@@ -240,15 +289,16 @@ export function OnboardingModal({
             })}
           </div>
 
-          {hint ? (
-            <p role="status" style={{ fontSize: '0.86rem', color: 'var(--warn)', textAlign: 'center' }}>
-              {hint}
-            </p>
-          ) : sequence.length === PASSWORD_LENGTH && validation.valid ? (
-            <p role="status" style={{ fontSize: '0.86rem', color: 'var(--good)', textAlign: 'center' }}>
-              Ready. Reverse order will open Parent Mode for {name.trim()}.
-            </p>
-          ) : null}
+          {!isKawaii &&
+            (hint ? (
+              <p role="status" style={{ fontSize: '0.86rem', color: 'var(--warn)', textAlign: 'center' }}>
+                {hint}
+              </p>
+            ) : sequence.length === PASSWORD_LENGTH && validation.valid ? (
+              <p role="status" style={{ fontSize: '0.86rem', color: 'var(--good)', textAlign: 'center' }}>
+                Ready. Reverse order will open Parent Mode for {name.trim()}.
+              </p>
+            ) : null)}
 
           <div className="picture-grid" role="group" aria-label="Picture password choices">
             {PASSWORD_PICTURES.map((pic) => {
