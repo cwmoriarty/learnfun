@@ -1,13 +1,40 @@
-import { defineConfig } from "cf/config";
+import { bindings, defineConfig, defineWorker } from "cf/config";
+import type { InferEnv, UnwrapConfig } from "cf/config";
 
-export default defineConfig({
-  worker: {
-    name: "learnfun",
-    compatibilityDate: "2026-12-27",
-    domains: ["learnfun.cwmoriarty.com"],
-    assets: {
-      htmlHandling: "auto-trailing-slash",
-      notFoundHandling: "single-page-application",
+export const workerConfig = defineWorker({
+  name: "learnfun",
+  entrypoint: "./worker/index.ts",
+  compatibilityDate: "2026-12-30",
+  compatibilityFlags: ["nodejs_compat"],
+  domains: ["learnfun.cwmoriarty.com"],
+  assets: {
+    htmlHandling: "auto-trailing-slash",
+    notFoundHandling: "single-page-application",
+    runWorkerFirst: ["/api/*"],
+  },
+  env: {
+    DB: bindings.d1({
+      id: "21a2885f-190d-48ba-9bed-2d3b2a4c7924",
+      name: "learnfun-db",
+    }),
+  },
+  observability: {
+    enabled: true,
+    logs: {
+      enabled: true,
+      headSamplingRate: 1,
+    },
+    traces: {
+      enabled: true,
+      headSamplingRate: 0.1,
     },
   },
+});
+
+export type WorkerEnv = InferEnv<UnwrapConfig<typeof workerConfig>> & {
+  ASSETS?: Fetcher;
+};
+
+export default defineConfig({
+  worker: workerConfig,
 });

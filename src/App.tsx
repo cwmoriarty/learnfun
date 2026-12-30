@@ -15,6 +15,7 @@ import {
   loadFamilySpaceSync,
   saveFamilySpace,
 } from './engine/storage';
+import { cloudSyncManager, type SyncStatusState } from './engine/cloudSync';
 import { pickNextCapsuleThreshold, pickNextWonderItem, type WonderItem } from './engine/wonderShelf';
 import { soundEngine } from './engine/audio';
 import { FREE_PLAY_TOYS } from './games/registry';
@@ -28,6 +29,7 @@ import { GameSessionShell } from './components/GameSessionShell';
 import { ParentDashboard } from './components/ParentDashboard';
 import { ParentalGate } from './components/ParentalGate';
 import { ParentPinModal } from './components/ParentPinModal';
+import { JoinFamilyModal } from './components/CloudSyncModals';
 import { CapsuleRevealDialog } from './components/ProgressVessel';
 import { WonderShelfView } from './components/WonderShelfView';
 import { MarbleChimeBoard } from './components/freeplay/MarbleChimeBoard';
@@ -56,19 +58,41 @@ export function App() {
 
   const [view, setView] = useState<AppView>({ kind: 'lock' });
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [joinSyncGateOpen, setJoinSyncGateOpen] = useState(false);
+  const [joinSyncModalOpen, setJoinSyncModalOpen] = useState(false);
   const [recoveryGateOpen, setRecoveryGateOpen] = useState(false);
   const [pendingPinProfile, setPendingPinProfile] = useState<ChildProfile | null>(null);
   const [revealedWonder, setRevealedWonder] = useState<WonderItem | null>(null);
   const [sunsetWarming, setSunsetWarming] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusState>(() => cloudSyncManager.getStatus());
 
-  // Hydrate newer IndexedDB or native backup snapshot ONLY if user hasn't mutated state yet
+  // Subscribe to cloud sync status and incoming merged snapshots (skipCloud avoids echo loops)
+  useEffect(() => {
+    const offStatus = cloudSyncManager.onStatus(setSyncStatus);
+    const offMerged = cloudSyncManager.onMerged((merged) => {
+      familyRef.current = merged;
+      setFamily(merged);
+      saveFamilySpace(merged, { skipCloud: true });
+    });
+    return () => {
+      offStatus();
+      offMerged();
+    };
+  }, []);
+
+  // Hydrate newer IndexedDB or native backup snapshot, then run background cloud sync if linked
   useEffect(() => {
     let active = true;
     void hydrateFamilySpaceFromIdb().then((stored) => {
-      if (!active || userMutatedRef.current || !stored) return;
-      if (stored.updatedAt > familyRef.current.updatedAt) {
+      if (!active) return;
+      let latest = familyRef.current;
+      if (!userMutatedRef.current && stored && stored.updatedAt > familyRef.current.updatedAt) {
         familyRef.current = stored;
         setFamily(stored);
+        latest = stored;
+      }
+      if (latest.syncCode) {
+        void cloudSyncManager.syncNow(latest);
       }
     });
     return () => {
@@ -76,8 +100,29 @@ export function App() {
     };
   }, []);
 
+  // Auto-sync when device reconnects or returns to foreground
+  useEffect(() => {
+    const triggerBackgroundSync = () => {
+      if (familyRef.current.syncCode) {
+        void cloudSyncManager.syncNow(familyRef.current);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') triggerBackgroundSync();
+    };
+    window.addEventListener('online', triggerBackgroundSync);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', triggerBackgroundSync);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
   // Pure commit helper — zero side effects inside React state updaters (StrictMode & React 19 safe)
-  const commitFamily = (updater: (prev: FamilySpace) => FamilySpace): FamilySpace => {
+  const commitFamily = (
+    updater: (prev: FamilySpace) => FamilySpace,
+    options?: { skipCloud?: boolean; immediateCloud?: boolean }
+  ): FamilySpace => {
     userMutatedRef.current = true;
     const next: FamilySpace = {
       ...updater(familyRef.current),
@@ -85,7 +130,7 @@ export function App() {
     };
     familyRef.current = next;
     setFamily(next);
-    saveFamilySpace(next);
+    saveFamilySpace(next, options);
     return next;
   };
 
@@ -242,7 +287,7 @@ export function App() {
       });
 
       return { ...withTrial, profiles: nextProfiles };
-    });
+    }, { immediateCloud: true });
 
     if (unlocked) {
       soundEngine.playCapsuleReveal();
@@ -367,6 +412,7 @@ export function App() {
               }
             }}
             onOpenOnboarding={() => setOnboardingOpen(true)}
+            onOpenJoinSync={() => setJoinSyncGateOpen(true)}
             onRequestParentRecovery={() => setRecoveryGateOpen(true)}
           />
         )}
@@ -463,6 +509,24 @@ export function App() {
           <ParentDashboard
             family={family}
             initialProfileId={activeProfile.id}
+            syncStatus={syncStatus}
+            onSyncNow={() => cloudSyncManager.syncNow(familyRef.current)}
+            onLinkCloudFamily={(merged) => {
+              cloudSyncManager.markLinked(merged);
+              commitFamily(() => merged, { skipCloud: true });
+            }}
+            onUnlinkCloud={() => {
+              cloudSyncManager.markOff();
+              commitFamily(
+                (prev) => ({
+                  ...prev,
+                  syncCode: undefined,
+                  syncRevision: undefined,
+                  lastSyncedAt: undefined,
+                }),
+                { skipCloud: true }
+              );
+            }}
             onUpdateProfile={(pid, updater) =>
               commitFamily((prev) => ({
                 ...prev,
@@ -473,7 +537,10 @@ export function App() {
               commitFamily((prev) => ({ ...prev, defaultTheme: theme }))
             }
             onReplaceFamily={(next) => {
-              commitFamily(() => next);
+              commitFamily(() => ({
+                ...next,
+                syncCode: next.syncCode ?? familyRef.current.syncCode,
+              }));
               if (next.profiles[0]) {
                 setView({ kind: 'parent', profileId: next.profiles[0].id });
               } else {
@@ -481,11 +548,13 @@ export function App() {
               }
             }}
             onDeleteProfile={(pid) => {
+              const now = Date.now();
               const updated = commitFamily((prev) => ({
                 ...prev,
                 profiles: prev.profiles.filter((p) => p.id !== pid),
                 trials: prev.trials.filter((t) => t.profileId !== pid),
-              }));
+                deletedProfileIds: { ...(prev.deletedProfileIds ?? {}), [pid]: now },
+              }), { immediateCloud: true });
               if (updated.profiles[0]) {
                 setView({ kind: 'parent', profileId: updated.profiles[0].id });
               } else {
@@ -522,6 +591,28 @@ export function App() {
           setPendingPinProfile(null);
           setRecoveryGateOpen(true);
         }}
+      />
+
+      <ParentalGate
+        open={joinSyncGateOpen}
+        purpose="Confirm grown-up access to link this device with a Family Sync Code."
+        onCancel={() => setJoinSyncGateOpen(false)}
+        onPass={() => {
+          setJoinSyncGateOpen(false);
+          setJoinSyncModalOpen(true);
+        }}
+      />
+
+      <JoinFamilyModal
+        open={joinSyncModalOpen}
+        localFamily={family}
+        onJoined={(merged) => {
+          setJoinSyncModalOpen(false);
+          cloudSyncManager.markLinked(merged);
+          commitFamily(() => merged, { skipCloud: true });
+          setView({ kind: 'lock' });
+        }}
+        onClose={() => setJoinSyncModalOpen(false)}
       />
 
       <ParentalGate

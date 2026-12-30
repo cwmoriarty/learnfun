@@ -19,6 +19,7 @@ interface PictureLockScreenProps {
   onLoginChild: (profile: ChildProfile) => void;
   onLoginParent: (profile: ChildProfile) => void;
   onOpenOnboarding: () => void;
+  onOpenJoinSync: () => void;
   onRequestParentRecovery: () => void;
 }
 
@@ -30,6 +31,7 @@ export function PictureLockScreen({
   onLoginChild,
   onLoginParent,
   onOpenOnboarding,
+  onOpenJoinSync,
   onRequestParentRecovery,
 }: PictureLockScreenProps) {
   const [entered, setEntered] = useState<string[]>([]);
@@ -168,10 +170,16 @@ export function PictureLockScreen({
               Calm puzzles and open play for ages 4 to 10.
             </p>
           )}
-          <button type="button" className="btn-primary" onClick={onOpenOnboarding}>
-            <UiIcon name="plus" />
-            <span>Add first player</span>
-          </button>
+          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button type="button" className="btn-primary" onClick={onOpenOnboarding}>
+              <UiIcon name="plus" />
+              <span>Add first player</span>
+            </button>
+            <button type="button" className="btn-quiet" onClick={onOpenJoinSync}>
+              <UiIcon name="cloud" />
+              <span>Sync family</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="tray" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>

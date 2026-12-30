@@ -16,12 +16,18 @@ import {
   importFamilyJson,
   updateChildProfileDetails,
 } from '../engine/storage';
+import {
+  createCloudFamily,
+  deleteCloudFamily,
+  type SyncStatusState,
+} from '../engine/cloudSync';
 import { GAME_BY_ID, GAMES } from '../games/registry';
 import { PictureArt, UiIcon } from './Icons';
 import { AvatarCharacter } from './AvatarArt';
 import { ParentalGate } from './ParentalGate';
 import { EditProfileModal } from './EditProfileModal';
 import { ModalDialog } from './ModalDialog';
+import { CopySyncCodeControl, JoinFamilyModal } from './CloudSyncModals';
 import { soundEngine } from '../engine/audio';
 
 type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'settings';
@@ -31,6 +37,10 @@ const TAB_ORDER: ParentTab[] = ['overview', 'flags', 'guessing', 'next', 'settin
 interface ParentDashboardProps {
   family: FamilySpace;
   initialProfileId: string;
+  syncStatus: SyncStatusState;
+  onSyncNow: () => Promise<{ ok: boolean; error?: string }>;
+  onLinkCloudFamily: (merged: FamilySpace) => void;
+  onUnlinkCloud: () => void;
   onUpdateProfile: (profileId: string, updater: (p: ChildProfile) => ChildProfile) => void;
   onUpdateDefaultTheme: (theme: ThemeId) => void;
   onReplaceFamily: (next: FamilySpace) => void;
@@ -58,6 +68,10 @@ function triggerFileShareOrDownload(filename: string, content: string, mimeType:
 export function ParentDashboard({
   family,
   initialProfileId,
+  syncStatus,
+  onSyncNow,
+  onLinkCloudFamily,
+  onUnlinkCloud,
   onUpdateProfile,
   onUpdateDefaultTheme,
   onReplaceFamily,
@@ -69,6 +83,8 @@ export function ParentDashboard({
   const [tab, setTab] = useState<ParentTab>('overview');
   const [editOpen, setEditOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [joinSyncOpen, setJoinSyncOpen] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [newPin, setNewPin] = useState('');
   const [gateAction, setGateAction] = useState<{
     purpose: string;
@@ -157,6 +173,61 @@ export function ParentDashboard({
     }
     window.print();
   };
+
+  const handleEnableCloudSync = async () => {
+    setSyncBusy(true);
+    const res = await createCloudFamily(family);
+    setSyncBusy(false);
+    if (!res.ok) {
+      soundEngine.playNeutralTryAgain();
+      showNote(res.error, 'warn');
+      return;
+    }
+    soundEngine.playSuccess();
+    onLinkCloudFamily(res.family);
+    showNote('Cloud sync is on. Save your Sync Code to link other devices.', 'good');
+  };
+
+  const handleManualSync = async () => {
+    setSyncBusy(true);
+    const res = await onSyncNow();
+    setSyncBusy(false);
+    if (!res.ok) {
+      soundEngine.playNeutralTryAgain();
+      showNote(res.error ?? 'Could not sync right now.', 'warn');
+      return;
+    }
+    soundEngine.playSuccess();
+    showNote('Synced across devices.', 'good');
+  };
+
+  const handleDeleteCloudCopy = async () => {
+    if (!family.syncCode) return;
+    setSyncBusy(true);
+    const res = await deleteCloudFamily(family.syncCode);
+    setSyncBusy(false);
+    if (!res.ok) {
+      soundEngine.playNeutralTryAgain();
+      showNote(res.error, 'warn');
+      return;
+    }
+    soundEngine.playTap();
+    onUnlinkCloud();
+    showNote('Cloud copy deleted. Local data remains on this device.', 'good');
+  };
+
+  const syncStatusLabel = (() => {
+    if (!family.syncCode) return 'Off';
+    if (syncBusy || syncStatus.kind === 'syncing') return 'Syncing…';
+    if (syncStatus.kind === 'offline') return 'Offline · saved on device';
+    if (syncStatus.kind === 'error') return syncStatus.message || 'Sync error';
+    const ts = syncStatus.lastSyncedAt ?? family.lastSyncedAt;
+    if (ts) {
+      const timeStr = new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      return `Synced · ${timeStr}`;
+    }
+    return 'Connected';
+  })();
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -874,6 +945,104 @@ export function ParentDashboard({
           </div>
 
           <div className="card-raised">
+            <h2 style={{ marginBottom: 'var(--space-2)' }}>Cloud Sync</h2>
+            {!family.syncCode ? (
+              <div className="setting-row">
+                <span>Sync across devices</span>
+                <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={syncBusy}
+                    onClick={() =>
+                      setGateAction({
+                        purpose: 'Confirm grown-up access to turn on Cloud Sync and create a Family Sync Code.',
+                        run: () => void handleEnableCloudSync(),
+                      })
+                    }
+                  >
+                    <UiIcon name="cloud" size={16} />
+                    <span>{syncBusy ? 'Turning on…' : 'Turn on'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    disabled={syncBusy}
+                    onClick={() =>
+                      setGateAction({
+                        purpose: 'Confirm grown-up access to link an existing Family Sync Code.',
+                        run: () => setJoinSyncOpen(true),
+                      })
+                    }
+                  >
+                    <UiIcon name="key" size={16} />
+                    <span>Join with code</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="setting-row">
+                  <span>Sync code</span>
+                  <CopySyncCodeControl syncCode={family.syncCode} />
+                </div>
+                <div className="setting-row">
+                  <span>Status</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                    <span className="tabular" style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+                      {syncStatusLabel}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-soft"
+                      disabled={syncBusy}
+                      onClick={() => void handleManualSync()}
+                    >
+                      <UiIcon name="refresh" size={16} />
+                      <span>Sync now</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="setting-row">
+                  <span>Device link</span>
+                  <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn-quiet"
+                      disabled={syncBusy}
+                      onClick={() =>
+                        setGateAction({
+                          purpose: 'Confirm grown-up access to stop syncing on this device. Cloud copy is kept.',
+                          run: () => {
+                            onUnlinkCloud();
+                            showNote('Unlinked this device from Cloud Sync.', 'good');
+                          },
+                        })
+                      }
+                    >
+                      Unlink device
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      disabled={syncBusy}
+                      onClick={() =>
+                        setGateAction({
+                          purpose: 'Confirm grown-up access to permanently delete your cloud copy from Cloudflare.',
+                          run: () => void handleDeleteCloudCopy(),
+                        })
+                      }
+                    >
+                      <UiIcon name="trash" size={16} />
+                      <span>Delete cloud copy</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="card-raised">
             <h2 style={{ marginBottom: 'var(--space-3)' }}>Profiles & Security</h2>
             <div className="setting-row">
               <span>{profile.name}'s picture key (forward)</span>
@@ -1084,6 +1253,20 @@ export function ParentDashboard({
           </div>
         </form>
       </ModalDialog>
+
+      <JoinFamilyModal
+        open={joinSyncOpen}
+        localFamily={family}
+        onJoined={(merged) => {
+          setJoinSyncOpen(false);
+          onLinkCloudFamily(merged);
+          if (merged.profiles[0] && !merged.profiles.some((p) => p.id === selectedId)) {
+            setSelectedId(merged.profiles[0].id);
+          }
+          showNote(`Linked family (${merged.profiles.length} player${merged.profiles.length === 1 ? '' : 's'}).`, 'good');
+        }}
+        onClose={() => setJoinSyncOpen(false)}
+      />
 
       <ParentalGate
         open={gateAction !== null}

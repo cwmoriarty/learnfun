@@ -395,7 +395,9 @@ export function UiIcon({
     | 'trash'
     | 'help'
     | 'edit'
-    | 'key';
+    | 'key'
+    | 'cloud'
+    | 'copy';
   size?: number;
 }) {
   return (
@@ -495,6 +497,15 @@ export function UiIcon({
         <>
           <circle cx="8" cy="15" r="4" />
           <path d="M11 12 L20 3 M17 6 L20 9 M14 9 L17 12" />
+        </>
+      )}
+      {name === 'cloud' && (
+        <path d="M7 18 H17.5 A4 4 0 0 0 18.2 10.1 A5.5 5.5 0 0 0 7.6 8.8 A4.2 4.2 0 0 0 7 18 Z" />
+      )}
+      {name === 'copy' && (
+        <>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15 H4 A1 1 0 0 1 3 14 V4 A1 1 0 0 1 4 3 H14 A1 1 0 0 1 15 4 V5" />
         </>
       )}
       {name === 'play' && <polygon points="6,4 20,12 6,20" fill="currentColor" />}

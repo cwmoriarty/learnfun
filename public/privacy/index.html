@@ -38,23 +38,26 @@
       <p class="meta">Effective December 2026 · learnfun by Christopher Moriarty</p>
 
       <div class="card">
-        <p><strong>Short version:</strong> learnfun is designed for children ages 4 to 10. It has zero ads, zero third-party analytics, zero behavioral tracking, and zero social feeds. All profiles and game progress stay on your device unless you explicitly export a backup.</p>
+        <p><strong>Short version:</strong> learnfun is designed for children ages 4 to 10. It has zero ads, zero third-party analytics, zero behavioral tracking, and zero social feeds. All profiles and game progress stay on your device by default, with optional parent-enabled Cloud Sync.</p>
       </div>
 
-      <h2>1. Data we store on your device</h2>
-      <p>When a parent creates a player profile, learnfun saves the child's chosen nickname, avatar, age (4–10), hashed picture sequence, theme preferences, and puzzle results locally on the device using browser storage (IndexedDB and localStorage).</p>
+      <h2>1. Data stored on your device</h2>
+      <p>When a parent creates a player profile, learnfun saves the child's chosen nickname, avatar, age (4–10), hashed picture sequence, theme preferences, and puzzle results locally on the device using browser storage (IndexedDB and localStorage) and, on iOS/iPadOS, a local Application Support backup file.</p>
 
-      <h2>2. Children's privacy (COPPA &amp; Apple Kids Category)</h2>
+      <h2>2. Optional Cloud Sync (Cloudflare D1)</h2>
+      <p>Parents can optionally turn on Cloud Sync behind a grown-up gate in Parent Mode to sync progress between iPad, iPhone, and web. Cloud Sync uses an anonymous random 16-character Family Sync Code—no email address, account password, or child personal contact info is collected. Cloudflare stores only a one-way cryptographic hash of your Sync Code alongside your family's game progress JSON, and parents can unlink a device or permanently delete the cloud copy at any time.</p>
+
+      <h2>3. Children's privacy (COPPA &amp; Apple Kids Category)</h2>
       <ul>
         <li>No child email address, phone number, photo, location, or exact date of birth is collected.</li>
         <li>No third-party advertising networks or tracking SDKs are included in the web app or iOS/iPadOS app.</li>
-        <li>Backup exports, profile removal, and external links are placed behind a randomized grown-up gate.</li>
+        <li>Cloud Sync controls, backup exports, profile removal, and external links are placed behind a randomized grown-up gate.</li>
       </ul>
 
-      <h2>3. Deleting or exporting data</h2>
-      <p>Parents can open Parent Mode (by tapping any child's 4-picture key backwards, or through the Grown-ups recovery check) to export a full JSON backup, print a summary, or permanently remove any child profile from the device at any time.</p>
+      <h2>4. Deleting or exporting data</h2>
+      <p>Parents can open Parent Mode (by tapping any child's 4-picture key backwards, or through the Grown-ups recovery check) to export a full JSON backup, print a summary, remove any child profile from the device, or permanently delete their Cloud Sync copy at any time.</p>
 
-      <h2>4. Contact</h2>
+      <h2>5. Contact</h2>
       <p>Questions about privacy or data handling: <a href="mailto:cwm@cwmoriarty.com">cwm@cwmoriarty.com</a>.</p>
     </main>
   </body>

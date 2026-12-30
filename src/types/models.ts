@@ -123,6 +123,14 @@ export interface FamilySpace {
   defaultTheme: ThemeId;
   profiles: ChildProfile[];
   trials: TrialRecord[];
+  /** Tombstones (profileId -> deletion timestamp ms) so cross-device sync honors profile deletions */
+  deletedProfileIds?: Record<string, number>;
+  /** Local-only sync key stored on paired devices (stripped before persisting payload_json in D1) */
+  syncCode?: string;
+  /** Monotonic server revision from Cloudflare D1 */
+  syncRevision?: number;
+  /** Timestamp (ms) of last successful cloud sync */
+  lastSyncedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

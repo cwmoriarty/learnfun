@@ -24,6 +24,13 @@ import {
   updateChildProfileDetails,
   verifyParentPin,
 } from './storage';
+import {
+  formatSyncCode,
+  isValidSyncCodeFormat,
+  mergeFamilySpaces,
+  normalizeSyncCode,
+  stripSyncSecretsForCloud,
+} from './merge';
 import type { TrialRecord } from '../types/models';
 
 describe('Picture Password Auth (non-palindromic & collision-safe)', () => {
@@ -306,5 +313,148 @@ describe('2e Psychometric Screening, Clinical Metrics & Flags', () => {
     expect(summary).toContain('Nora');
     expect(summary).toContain('Corsi Forward max span: 4');
     expect(summary).toContain('Not a clinical diagnosis');
+  });
+});
+
+describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
+  it('validates, normalizes, and formats 16-character Family Sync Codes and strips secrets for cloud', () => {
+    expect(isValidSyncCodeFormat('K7MP-4WQX-9RBN-2TVJ')).toBe(true);
+    expect(isValidSyncCodeFormat('k7mp4wqx9rbn2tvj')).toBe(true);
+    expect(formatSyncCode('k7mp4wqx9rbn2tvj')).toBe('K7MP-4WQX-9RBN-2TVJ');
+    expect(normalizeSyncCode('k7mp-4wqx-9rbn-2tvj')).toBe('K7MP4WQX9RBN2TVJ');
+    // Rejects ambiguous 0/O/1/I and wrong lengths
+    expect(isValidSyncCodeFormat('0000-1111-OOOO-IIII')).toBe(false);
+    expect(isValidSyncCodeFormat('SHORT')).toBe(false);
+
+    const fam = createInitialFamilySpace();
+    fam.syncCode = 'K7MP-4WQX-9RBN-2TVJ';
+    fam.syncRevision = 3;
+    fam.lastSyncedAt = 123456;
+    const stripped = stripSyncSecretsForCloud(fam);
+    expect(stripped.syncCode).toBeUndefined();
+    expect(stripped.syncRevision).toBeUndefined();
+    expect(stripped.lastSyncedAt).toBeUndefined();
+  });
+
+  it('merges offline iPad + Web trials, monotonic progress, profile tombstones, and re-salts picture keys', () => {
+    const ipad = createInitialFamilySpace();
+    ipad.id = 'fam_ipad';
+    ipad.updatedAt = 2000;
+    const miloIpad = createChildProfile({
+      name: 'Milo',
+      avatarId: 'dragon',
+      age: 6,
+      pictureSequence: ['fox', 'sun', 'train', 'star'],
+      familySalt: ipad.id,
+    });
+    miloIpad.id = 'child_milo';
+    miloIpad.marbleCount = 8;
+    miloIpad.wonderShelfIds = ['top', 'abacus'];
+    miloIpad.updatedAt = 2000;
+    miloIpad.domainSkills.fluid_reasoning.trials = 4;
+    miloIpad.domainSkills.fluid_reasoning.rating = 58;
+
+    const deletedChild = createChildProfile({
+      name: 'Temp',
+      avatarId: 'owl',
+      age: 5,
+      pictureSequence: ['owl', 'leaf', 'boat', 'moon'],
+      familySalt: ipad.id,
+    });
+    deletedChild.id = 'child_deleted';
+    deletedChild.updatedAt = 1500;
+
+    ipad.profiles = [miloIpad, deletedChild];
+    ipad.trials = [
+      {
+        id: 'trial_ipad_1',
+        profileId: 'child_milo',
+        sessionId: 's_ipad',
+        sessionMinute: 1,
+        gameId: 'matrices',
+        domain: 'fluid_reasoning',
+        difficulty: 4,
+        correct: true,
+        rtMs: 3200,
+        firstMoveMs: 3200,
+        attempts: 1,
+        hintsUsed: 0,
+        guessClass: 'deliberate',
+        errorType: 'none',
+        timestamp: 2001,
+      },
+    ];
+
+    const web = createInitialFamilySpace();
+    web.id = 'fam_web_canonical';
+    web.updatedAt = 2500;
+    const miloWeb = createChildProfile({
+      name: 'Milo',
+      avatarId: 'dragon',
+      age: 6,
+      pictureSequence: ['fox', 'sun', 'train', 'star'],
+      familySalt: web.id,
+    });
+    miloWeb.id = 'child_milo';
+    miloWeb.settings.theme = 'kawaii70s';
+    miloWeb.marbleCount = 5;
+    miloWeb.wonderShelfIds = ['top', 'bell'];
+    miloWeb.updatedAt = 2500;
+    miloWeb.domainSkills.fluid_reasoning.trials = 2;
+    miloWeb.domainSkills.fluid_reasoning.rating = 50;
+
+    const hanaWeb = createChildProfile({
+      name: 'Hana',
+      avatarId: 'fox',
+      age: 7,
+      pictureSequence: ['acorn', 'tulip', 'kite', 'whale'],
+      familySalt: web.id,
+    });
+    hanaWeb.id = 'child_hana';
+    hanaWeb.updatedAt = 2400;
+
+    web.profiles = [miloWeb, hanaWeb];
+    web.deletedProfileIds = { child_deleted: 2600 };
+    web.trials = [
+      {
+        id: 'trial_web_1',
+        profileId: 'child_milo',
+        sessionId: 's_web',
+        sessionMinute: 1,
+        gameId: 'balance',
+        domain: 'fluid_reasoning',
+        difficulty: 4,
+        correct: true,
+        rtMs: 4100,
+        firstMoveMs: 4100,
+        attempts: 1,
+        hintsUsed: 0,
+        guessClass: 'deliberate',
+        errorType: 'none',
+        timestamp: 2501,
+      },
+    ];
+
+    const merged = mergeFamilySpaces(ipad, web);
+    expect(merged.id).toBe('fam_web_canonical');
+    // Tombstone respected: child_deleted stays removed
+    expect(merged.profiles.map((p) => p.id).sort()).toEqual(['child_hana', 'child_milo']);
+    // Both offline trials preserved
+    expect(merged.trials.map((t) => t.id)).toEqual(['trial_ipad_1', 'trial_web_1']);
+
+    const mergedMilo = merged.profiles.find((p) => p.id === 'child_milo')!;
+    // Newer web settings kept, higher iPad marbles/skill kept, Wonder Shelf unioned
+    expect(mergedMilo.settings.theme).toBe('kawaii70s');
+    expect(mergedMilo.marbleCount).toBe(8);
+    expect(mergedMilo.domainSkills.fluid_reasoning.rating).toBe(58);
+    expect(mergedMilo.wonderShelfIds.sort()).toEqual(['abacus', 'bell', 'top']);
+
+    // Picture passwords authenticate cleanly under canonical family salt
+    expect(
+      authenticatePictureSequence(['fox', 'sun', 'train', 'star'], merged.profiles, merged.id).kind
+    ).toBe('child');
+    expect(
+      authenticatePictureSequence(['star', 'train', 'sun', 'fox'], merged.profiles, merged.id).kind
+    ).toBe('parent');
   });
 });
