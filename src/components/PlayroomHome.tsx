@@ -114,7 +114,7 @@ export function PlayroomHome({
               onClick={() => onStartFreePlay(toy.id)}
             >
               <div className="game-tile-icon">
-                <GameIcon iconKey={toy.iconKey} size={38} />
+                <GameIcon iconKey={toy.iconKey} size={44} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span className="game-tile-title">{toy.title}</span>
@@ -143,7 +143,7 @@ export function PlayroomHome({
               >
                 <div className="game-tile-top">
                   <div className="game-tile-icon">
-                    <GameIcon iconKey={game.iconKey} size={34} />
+                    <GameIcon iconKey={game.iconKey} size={40} />
                   </div>
                   <span className="game-tile-level tabular">Level {tier}</span>
                 </div>

@@ -26,8 +26,15 @@ export function ModalDialog({
   footer,
 }: ModalDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
+
+  useEffect(() => {
+    if (open && bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [open, title]);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -108,7 +115,7 @@ export function ModalDialog({
           <UiIcon name="close" />
         </button>
       </div>
-      <div className="dialog-body">{children}</div>
+      <div ref={bodyRef} className="dialog-body">{children}</div>
       {footer ? <div className="dialog-footer">{footer}</div> : null}
     </dialog>
   );
