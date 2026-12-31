@@ -459,6 +459,49 @@ export function getShuffledCategoryItems(categoryIndex: number, seed: number): P
 }
 
 /**
+ * Bijective 1-to-1 encoding of any 5-step ST Math category passcode (16^5 = 1,048,576)
+ * into a 7-digit number (`XXX-XXXX`, range `000-0000` to `104-8575`) that parents can
+ * write down and use to sign into either the student or parent account on any device.
+ */
+export function encodePasscodeNumber(sequence: readonly string[]): string | null {
+  if (!isValidV2ForwardSequence(sequence)) return null;
+  let value = 0;
+  for (let i = 0; i < PASSWORD_LENGTH; i++) {
+    const idx = PASSCODE_CATEGORIES[i].items.findIndex((item) => item.id === sequence[i]);
+    if (idx < 0) return null;
+    value = value * 16 + idx;
+  }
+  const padded = String(value).padStart(7, '0');
+  return `${padded.slice(0, 3)}-${padded.slice(3)}`;
+}
+
+/**
+ * Decodes a 7-digit passcode number (with or without dash/spaces) back into
+ * its exact 5-step ST Math forward picture sequence.
+ */
+export function decodePasscodeNumber(raw: string): string[] | null {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 0 || digits.length > 7) return null;
+  const value = Number.parseInt(digits, 10);
+  if (!Number.isFinite(value) || value < 0 || value >= 1_048_576) return null;
+
+  const indices = new Array<number>(PASSWORD_LENGTH);
+  let rem = value;
+  for (let i = PASSWORD_LENGTH - 1; i >= 0; i--) {
+    indices[i] = rem & 15;
+    rem = Math.floor(rem / 16);
+  }
+  return indices.map((idx, step) => PASSCODE_CATEGORIES[step].items[idx].id);
+}
+
+/** Formats raw user input into `XXX-XXXX` as digits are typed. */
+export function formatPasscodeNumberInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 7);
+  if (digits.length <= 3) return digits;
+  return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+}
+
+/**
  * Generates a memorable random 5-step ST Math category passcode
  * (Animal -> Food -> Vehicle -> Letter -> Clothing) that does not collide locally.
  */

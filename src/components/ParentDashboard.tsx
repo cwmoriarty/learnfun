@@ -23,6 +23,7 @@ import {
   type SyncStatusState,
 } from '../engine/cloudSync';
 import { GAME_BY_ID, GAMES } from '../games/registry';
+import { encodePasscodeNumber } from '../engine/pictureAuth';
 import { UiIcon } from './Icons';
 import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
@@ -1062,6 +1063,31 @@ export function ParentDashboard({
                 ))}
               </div>
             </div>
+            {encodePasscodeNumber(profile.pictureSequence) && (
+              <div className="setting-row">
+                <span>Passcode number</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                  <code className="passcode-number-chip tabular">
+                    {encodePasscodeNumber(profile.pictureSequence)}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn-quiet"
+                    onClick={() => {
+                      const num = encodePasscodeNumber(profile.pictureSequence);
+                      if (num) {
+                        void navigator.clipboard?.writeText(num);
+                        soundEngine.playTap();
+                        showNote(`Copied passcode number ${num}`, 'good');
+                      }
+                    }}
+                  >
+                    <UiIcon name="copy" size={16} />
+                    <span>Copy</span>
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="setting-row">
               <span>Parent PIN lock</span>
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>

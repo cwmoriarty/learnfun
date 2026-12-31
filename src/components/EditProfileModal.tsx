@@ -4,6 +4,7 @@ import {
   AVATAR_OPTIONS,
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
+  encodePasscodeNumber,
   generateRandomSequence,
   getBlockedFinalChoices,
   getPasscodeItemLabel,
@@ -70,6 +71,8 @@ export function EditProfileModal({
     if (!changingKey || !profile) return { valid: true as const };
     return validateNewSequence(sequence, allProfiles, familySalt, profile.id);
   }, [changingKey, sequence, allProfiles, familySalt, profile]);
+
+  const newPasscodeNumber = useMemo(() => encodePasscodeNumber(sequence), [sequence]);
 
   if (!profile) return null;
 
@@ -271,6 +274,13 @@ export function EditProfileModal({
                   );
                 })}
               </div>
+
+              {newPasscodeNumber && (
+                <div className="passcode-number-box">
+                  <span className="passcode-number-label">New passcode number</span>
+                  <div className="passcode-number-value tabular">{newPasscodeNumber}</div>
+                </div>
+              )}
 
               {hint && (
                 <p role="status" style={{ fontSize: '0.86rem', color: 'var(--warn)', textAlign: 'center' }}>

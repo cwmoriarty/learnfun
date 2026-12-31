@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   PASSCODE_CATEGORIES,
   authenticatePictureSequence,
+  decodePasscodeNumber,
+  encodePasscodeNumber,
+  formatPasscodeNumberInput,
   generateRandomSequence,
   getBlockedFinalChoices,
   isPalindromicSequence,
@@ -533,5 +536,21 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
         profile: { name: 'Milo' },
       });
     }
+  });
+
+  it('bijectively encodes and decodes 7-digit passcode numbers across the full 16^5 space', () => {
+    const first = PASSCODE_CATEGORIES.map((c) => c.items[0].id);
+    const last = PASSCODE_CATEGORIES.map((c) => c.items[15].id);
+    expect(encodePasscodeNumber(first)).toBe('000-0000');
+    expect(encodePasscodeNumber(last)).toBe('104-8575');
+    expect(decodePasscodeNumber('000-0000')).toEqual(first);
+    expect(decodePasscodeNumber('1048575')).toEqual(last);
+    expect(decodePasscodeNumber('104-8576')).toBeNull();
+    expect(formatPasscodeNumberInput('0428195')).toBe('042-8195');
+
+    const sample = ['an_fox', 'fd_pizza', 'vh_rocket', 'lt_m', 'cl_crown'];
+    const num = encodePasscodeNumber(sample)!;
+    expect(num).toMatch(/^\d{3}-\d{4}$/);
+    expect(decodePasscodeNumber(num)).toEqual(sample);
   });
 });

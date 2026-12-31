@@ -4,12 +4,14 @@ import {
   AVATAR_OPTIONS,
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
+  encodePasscodeNumber,
   generateRandomSequence,
   getBlockedFinalChoices,
   getPasscodeItemLabel,
   validateNewSequence,
 } from '../engine/pictureAuth';
 import { ModalDialog } from './ModalDialog';
+import { UiIcon } from './Icons';
 import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
 import { KawaiiGuideBubble, type KawaiiMood, type KawaiiTone } from './KawaiiGuide';
@@ -44,6 +46,9 @@ export function OnboardingModal({
   const [sequence, setSequence] = useState<string[]>([]);
   const [hint, setHint] = useState('');
   const [saving, setSaving] = useState(false);
+  const [copiedNum, setCopiedNum] = useState(false);
+
+  const passcodeNumber = useMemo(() => encodePasscodeNumber(sequence), [sequence]);
 
   const blockedFinal = useMemo(
     () => getBlockedFinalChoices(sequence, existingProfiles, familySalt),
@@ -58,6 +63,7 @@ export function OnboardingModal({
     setSequence([]);
     setHint('');
     setSaving(false);
+    setCopiedNum(false);
   };
 
   const handleClose = () => {
@@ -314,6 +320,32 @@ export function OnboardingModal({
               );
             })}
           </div>
+
+          {passcodeNumber && (
+            <div className="passcode-number-box">
+              <div className="passcode-number-header">
+                <span className="passcode-number-label">Passcode number</span>
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  style={{ minBlockSize: 34, paddingInline: 10, fontSize: '0.86rem' }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(passcodeNumber);
+                    soundEngine.playTap();
+                    setCopiedNum(true);
+                    window.setTimeout(() => setCopiedNum(false), 1800);
+                  }}
+                >
+                  <UiIcon name={copiedNum ? 'check' : 'copy'} size={15} />
+                  <span>{copiedNum ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <div className="passcode-number-value tabular">{passcodeNumber}</div>
+              <p className="passcode-number-note">
+                Write this number down to sign in as student or parent on any device.
+              </p>
+            </div>
+          )}
 
           {!isKawaii && hint && (
             <p role="status" style={{ fontSize: '0.88rem', color: 'var(--warn)', textAlign: 'center' }}>

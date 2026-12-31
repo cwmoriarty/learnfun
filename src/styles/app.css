@@ -852,6 +852,78 @@ dialog.learnfun-dialog::backdrop {
   color: var(--good);
 }
 
+.passcode-number-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-subtle);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-tile);
+  text-align: center;
+}
+
+.passcode-number-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.passcode-number-label {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.passcode-number-value {
+  font-family: var(--font-mono);
+  font-size: 1.55rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.passcode-number-note {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.passcode-number-chip {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  border: var(--border-width) solid var(--border);
+  color: var(--ink);
+}
+
+.number-signin-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4);
+  background: var(--surface-raised);
+  border-radius: var(--radius-card);
+  border: var(--border-width) solid var(--border);
+}
+
+.number-signin-input {
+  width: 100%;
+  max-width: 240px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 1.65rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  min-block-size: 60px;
+}
+
 /* ==========================================================================
    Playroom Home
    ========================================================================== */

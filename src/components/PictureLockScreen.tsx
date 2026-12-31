@@ -6,6 +6,8 @@ import {
   PASSWORD_LENGTH,
   PASSWORD_PICTURES,
   authenticatePictureSequence,
+  decodePasscodeNumber,
+  formatPasscodeNumberInput,
   getShuffledCategoryItems,
   getShuffledPictures,
 } from '../engine/pictureAuth';
@@ -107,7 +109,8 @@ export function PictureLockScreen({
 
   const [entered, setEntered] = useState<string[]>([]);
   const [showPicturePadOnEmpty, setShowPicturePadOnEmpty] = useState(false);
-  const [reverseMode, setReverseMode] = useState(false);
+  const [signInMode, setSignInMode] = useState<'kid' | 'parent' | 'number'>('kid');
+  const [numberInput, setNumberInput] = useState('');
   const [legacyMode, setLegacyMode] = useState(allLegacyOnly);
   const [checkingCloud, setCheckingCloud] = useState(false);
   const [status, setStatus] = useState<{ tone: 'neutral' | 'warn' | 'good'; text: string }>({
@@ -118,6 +121,8 @@ export function PictureLockScreen({
   const timerRef = useRef<number | null>(null);
   const activeLookupRef = useRef(0);
 
+  const reverseMode = signInMode === 'parent';
+  const numberMode = signInMode === 'number' && !legacyMode;
   const showingPad = profiles.length > 0 || showPicturePadOnEmpty;
   const targetLength = legacyMode ? LEGACY_PASSWORD_LENGTH : PASSWORD_LENGTH;
 
@@ -155,27 +160,17 @@ export function PictureLockScreen({
       : PASSCODE_CATEGORIES[catIdx].items;
   }, [legacyMode, shuffleGrid, gridSeed, reverseMode, activeStepIndex]);
 
-  const handleTapPicture = async (picId: string, label: string) => {
-    if (checkingCloud || entered.length >= targetLength) return;
-    clearPendingTimer();
-    soundEngine.playStep(entered.length);
-    soundEngine.speak(label);
-
-    const next = [...entered, picId];
-    setEntered(next);
-    setStatus({ tone: 'neutral', text: '' });
-
-    if (next.length < targetLength) return;
-
+  const submitSequence = async (seq: string[], clearAfterFail: boolean) => {
     // 1. Instant local offline check first
     if (profiles.length > 0) {
-      const match = authenticatePictureSequence(next, profiles, familySalt);
+      const match = authenticatePictureSequence(seq, profiles, familySalt);
       if (match.kind === 'child') {
         soundEngine.playSuccess();
         setStatus({ tone: 'good', text: `Hi, ${match.profile.name}` });
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
           setEntered([]);
+          setNumberInput('');
           onLoginChild(match.profile);
         }, 280);
         return;
@@ -186,6 +181,7 @@ export function PictureLockScreen({
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
           setEntered([]);
+          setNumberInput('');
           onLoginParent(match.profile);
         }, 280);
         return;
@@ -195,9 +191,9 @@ export function PictureLockScreen({
     // 2. Central Cloudflare D1 lookup so passcodes work across any device
     const lookupToken = ++activeLookupRef.current;
     setCheckingCloud(true);
-    setStatus({ tone: 'neutral', text: 'Checking your pictures…' });
+    setStatus({ tone: 'neutral', text: 'Checking your passcode…' });
 
-    const remote = await loginWithPasscodeInCloud(next);
+    const remote = await loginWithPasscodeInCloud(seq);
     if (lookupToken !== activeLookupRef.current) return;
     setCheckingCloud(false);
 
@@ -215,6 +211,7 @@ export function PictureLockScreen({
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         setEntered([]);
+        setNumberInput('');
         onCloudLogin({
           mode: remote.mode,
           profileId: remote.profileId,
@@ -231,13 +228,42 @@ export function PictureLockScreen({
         ? remote.error
         : remote.offline
           ? 'Offline — connect to sign in on a new device'
-          : 'Try again',
+          : 'Passcode not found. Try again.',
     });
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      setEntered([]);
-      if (shuffleGrid) setGridSeed((s) => s + 1);
-    }, 900);
+    if (clearAfterFail) {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        setEntered([]);
+        if (shuffleGrid) setGridSeed((s) => s + 1);
+      }, 900);
+    }
+  };
+
+  const handleTapPicture = async (picId: string, label: string) => {
+    if (checkingCloud || entered.length >= targetLength) return;
+    clearPendingTimer();
+    soundEngine.playStep(entered.length);
+    soundEngine.speak(label);
+
+    const next = [...entered, picId];
+    setEntered(next);
+    setStatus({ tone: 'neutral', text: '' });
+
+    if (next.length < targetLength) return;
+    await submitSequence(next, true);
+  };
+
+  const handleNumberSignIn = async (asParent: boolean) => {
+    if (checkingCloud) return;
+    clearPendingTimer();
+    const decoded = decodePasscodeNumber(numberInput);
+    if (!decoded) {
+      soundEngine.playNeutralTryAgain();
+      setStatus({ tone: 'warn', text: 'Enter a valid 7-digit passcode number.' });
+      return;
+    }
+    const seq = asParent ? [...decoded].reverse() : decoded;
+    await submitSequence(seq, false);
   };
 
   const isKawaii = theme === 'kawaii70s';
@@ -394,18 +420,24 @@ export function PictureLockScreen({
         <div className="lock-header">
           <div className="welcome-wordmark-row">
             {!isBauhaus && <KawaiiTitleSparkle color="#f5c754" size={16} />}
-            <h1>{reverseMode && !legacyMode ? 'Parent Mode' : 'Tap your pictures'}</h1>
+            <h1>
+              {numberMode
+                ? 'Passcode number'
+                : reverseMode && !legacyMode
+                  ? 'Parent Mode'
+                  : 'Tap your pictures'}
+            </h1>
             {!isBauhaus && <KawaiiTitleSparkle color="#f59aa0" size={14} />}
           </div>
           {!legacyMode && (
-            <div className="segmented" role="group" aria-label="Sign-in direction">
+            <div className="segmented" role="group" aria-label="Sign-in method">
               <button
                 type="button"
-                aria-pressed={!reverseMode}
+                aria-pressed={signInMode === 'kid'}
                 disabled={checkingCloud}
                 onClick={() => {
                   soundEngine.playTap();
-                  setReverseMode(false);
+                  setSignInMode('kid');
                   setEntered([]);
                   setStatus({ tone: 'neutral', text: '' });
                 }}
@@ -414,109 +446,181 @@ export function PictureLockScreen({
               </button>
               <button
                 type="button"
-                aria-pressed={reverseMode}
+                aria-pressed={signInMode === 'parent'}
                 disabled={checkingCloud}
                 onClick={() => {
                   soundEngine.playTap();
-                  setReverseMode(true);
+                  setSignInMode('parent');
                   setEntered([]);
                   setStatus({ tone: 'neutral', text: '' });
                 }}
               >
                 Parent (reverse)
               </button>
+              <button
+                type="button"
+                aria-pressed={signInMode === 'number'}
+                disabled={checkingCloud}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setSignInMode('number');
+                  setEntered([]);
+                  setStatus({ tone: 'neutral', text: '' });
+                }}
+              >
+                Number
+              </button>
             </div>
           )}
         </div>
 
         <div className="tray" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          {isKawaii && (
-            <KawaiiGuideBubble
-              theme={theme}
-              character="momo"
-              mood={kawaiiLockMood}
-              tone={status.tone}
-              compact
-              live="polite"
-              message={kawaiiLockMessage}
-              subtext={
-                !checkingCloud && status.tone === 'neutral' && !legacyMode
-                  ? reverseMode
-                    ? 'Enter your child’s 5 pictures backwards.'
-                    : 'Animal · Food · Vehicle · Letter · Clothing'
-                  : undefined
-              }
-            />
-          )}
-
-          {/* 5 category-labeled slots (or 4 slots in legacy mode) */}
-          <div className="lock-slots" aria-label="Entered picture sequence">
-            {Array.from({ length: targetLength }).map((_, idx) => {
-              const id = entered[idx];
-              const isActive = !checkingCloud && idx === entered.length;
-              const catLabel = legacyMode ? `${idx + 1}` : orderedCategories[idx].label;
-              return (
-                <div key={idx} className="lock-slot-wrap">
-                  <button
-                    type="button"
-                    className={`lock-slot ${id ? 'filled' : ''} ${isActive ? 'active' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
-                    disabled={!id || checkingCloud}
-                    onClick={() => {
-                      soundEngine.playTap();
-                      setEntered((prev) => prev.slice(0, idx));
-                      setStatus({ tone: 'neutral', text: '' });
-                    }}
-                    aria-label={id ? `Change ${catLabel} slot` : `${catLabel} slot`}
-                    style={{ padding: 0 }}
-                  >
-                    {id ? (
-                      <PasscodeTileArt id={id} theme={theme} size={50} />
-                    ) : (
-                      <span
-                        style={{
-                          width: 11,
-                          height: 11,
-                          borderRadius: '50%',
-                          background: isActive ? 'var(--accent)' : 'var(--border-strong)',
-                        }}
-                      />
-                    )}
-                  </button>
-                  <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{catLabel}</span>
-                </div>
-              );
-            })}
-          </div>
-
-          {!isKawaii && (
-            <div
-              className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
-              role="status"
-              aria-live="polite"
+          {numberMode ? (
+            <form
+              className="number-signin-box"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleNumberSignIn(false);
+              }}
             >
-              {status.text || stepPrompt}
-            </div>
-          )}
-
-          <div className="picture-grid" role="group" aria-label={legacyMode ? 'Picture password board' : `${activeCategory.label} choices`}>
-            {currentItems.map((pic) => (
-              <button
-                key={pic.id}
-                type="button"
-                className="picture-tile"
+              <label htmlFor="passcode-number-input" style={{ fontWeight: 500, fontSize: '1rem' }}>
+                Enter the 7-digit passcode number
+              </label>
+              <input
+                id="passcode-number-input"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="000-0000"
+                maxLength={8}
+                value={numberInput}
                 disabled={checkingCloud}
-                onClick={() => void handleTapPicture(pic.id, pic.label)}
-                aria-label={pic.label}
-              >
-                {legacyMode ? (
-                  <PictureArt id={pic.id} theme={theme} size={62} />
-                ) : (
-                  <PasscodeTileArt id={pic.id} theme={theme} size={62} />
-                )}
-                <span className="picture-tile-label">{pic.label}</span>
-              </button>
-            ))}
-          </div>
+                onChange={(e) => {
+                  setNumberInput(formatPasscodeNumberInput(e.target.value));
+                  setStatus({ tone: 'neutral', text: '' });
+                }}
+                className="number-signin-input tabular"
+                autoFocus
+              />
+              {status.text && (
+                <div
+                  className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {status.text}
+                </div>
+              )}
+              <div className="welcome-actions">
+                <button
+                  type="submit"
+                  className="btn-primary welcome-cta"
+                  disabled={checkingCloud || decodePasscodeNumber(numberInput) === null}
+                >
+                  {checkingCloud ? 'Checking…' : 'Sign in as student'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-soft welcome-cta"
+                  disabled={checkingCloud || decodePasscodeNumber(numberInput) === null}
+                  onClick={() => void handleNumberSignIn(true)}
+                >
+                  <UiIcon name="lock" size={18} />
+                  <span>Sign in as parent</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              {isKawaii && (
+                <KawaiiGuideBubble
+                  theme={theme}
+                  character="momo"
+                  mood={kawaiiLockMood}
+                  tone={status.tone}
+                  compact
+                  live="polite"
+                  message={kawaiiLockMessage}
+                  subtext={
+                    !checkingCloud && status.tone === 'neutral' && !legacyMode
+                      ? reverseMode
+                        ? 'Enter your child’s 5 pictures backwards.'
+                        : 'Animal · Food · Vehicle · Letter · Clothing'
+                      : undefined
+                  }
+                />
+              )}
+
+              {/* 5 category-labeled slots (or 4 slots in legacy mode) */}
+              <div className="lock-slots" aria-label="Entered picture sequence">
+                {Array.from({ length: targetLength }).map((_, idx) => {
+                  const id = entered[idx];
+                  const isActive = !checkingCloud && idx === entered.length;
+                  const catLabel = legacyMode ? `${idx + 1}` : orderedCategories[idx].label;
+                  return (
+                    <div key={idx} className="lock-slot-wrap">
+                      <button
+                        type="button"
+                        className={`lock-slot ${id ? 'filled' : ''} ${isActive ? 'active' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
+                        disabled={!id || checkingCloud}
+                        onClick={() => {
+                          soundEngine.playTap();
+                          setEntered((prev) => prev.slice(0, idx));
+                          setStatus({ tone: 'neutral', text: '' });
+                        }}
+                        aria-label={id ? `Change ${catLabel} slot` : `${catLabel} slot`}
+                        style={{ padding: 0 }}
+                      >
+                        {id ? (
+                          <PasscodeTileArt id={id} theme={theme} size={50} />
+                        ) : (
+                          <span
+                            style={{
+                              width: 11,
+                              height: 11,
+                              borderRadius: '50%',
+                              background: isActive ? 'var(--accent)' : 'var(--border-strong)',
+                            }}
+                          />
+                        )}
+                      </button>
+                      <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{catLabel}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {!isKawaii && (
+                <div
+                  className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {status.text || stepPrompt}
+                </div>
+              )}
+
+              <div className="picture-grid" role="group" aria-label={legacyMode ? 'Picture password board' : `${activeCategory.label} choices`}>
+                {currentItems.map((pic) => (
+                  <button
+                    key={pic.id}
+                    type="button"
+                    className="picture-tile"
+                    disabled={checkingCloud}
+                    onClick={() => void handleTapPicture(pic.id, pic.label)}
+                    aria-label={pic.label}
+                  >
+                    {legacyMode ? (
+                      <PictureArt id={pic.id} theme={theme} size={62} />
+                    ) : (
+                      <PasscodeTileArt id={pic.id} theme={theme} size={62} />
+                    )}
+                    <span className="picture-tile-label">{pic.label}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="lock-footer">
             <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
@@ -530,7 +634,7 @@ export function PictureLockScreen({
                     activeLookupRef.current++;
                     soundEngine.playTap();
                     setEntered([]);
-                    setReverseMode(false);
+                    setSignInMode('kid');
                     setShowPicturePadOnEmpty(false);
                   }}
                 >
@@ -560,7 +664,7 @@ export function PictureLockScreen({
                   onClick={() => {
                     soundEngine.playTap();
                     setLegacyMode((v) => !v);
-                    setReverseMode(false);
+                    setSignInMode('kid');
                     setEntered([]);
                     setStatus({ tone: 'neutral', text: '' });
                   }}
