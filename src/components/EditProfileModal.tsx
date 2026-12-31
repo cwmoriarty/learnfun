@@ -4,6 +4,7 @@ import {
   AVATAR_OPTIONS,
   PASSWORD_LENGTH,
   PASSWORD_PICTURES,
+  generateRandomSequence,
   getBlockedFinalChoices,
   validateNewSequence,
 } from '../engine/pictureAuth';
@@ -23,7 +24,7 @@ interface EditProfileModalProps {
     avatarId: string;
     age: number;
     pictureSequence?: string[];
-  }) => void;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
   onClose: () => void;
 }
 
@@ -42,6 +43,7 @@ export function EditProfileModal({
   const [changingKey, setChangingKey] = useState(false);
   const [sequence, setSequence] = useState<string[]>([]);
   const [hint, setHint] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open && profile) {
@@ -51,6 +53,7 @@ export function EditProfileModal({
       setChangingKey(false);
       setSequence([]);
       setHint('');
+      setSaving(false);
     }
   }, [open, profile]);
 
@@ -90,25 +93,34 @@ export function EditProfileModal({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn-quiet" onClick={onClose}>
+          <button type="button" className="btn-quiet" disabled={saving} onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
             className="btn-primary"
-            disabled={!canSave}
-            onClick={() => {
-              soundEngine.playSuccess();
-              onSave({
+            disabled={!canSave || saving}
+            onClick={async () => {
+              if (saving) return;
+              setSaving(true);
+              setHint('');
+              const res = await onSave({
                 name: name.trim(),
                 avatarId,
                 age,
                 pictureSequence: changingKey ? sequence : undefined,
               });
+              setSaving(false);
+              if (!res.ok) {
+                soundEngine.playNeutralTryAgain();
+                setHint(res.error);
+                return;
+              }
+              soundEngine.playSuccess();
               onClose();
             }}
           >
-            Save changes
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         </>
       }
@@ -194,19 +206,34 @@ export function EditProfileModal({
             </button>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: '0.92rem' }}>New 4-picture key</strong>
-                <button
-                  type="button"
-                  className="btn-quiet"
-                  onClick={() => {
-                    setChangingKey(false);
-                    setSequence([]);
-                    setHint('');
-                  }}
-                >
-                  Keep current
-                </button>
+                <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    disabled={saving}
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setSequence(generateRandomSequence(allProfiles, familySalt, profile.id));
+                      setHint('');
+                    }}
+                  >
+                    Suggest
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-quiet"
+                    disabled={saving}
+                    onClick={() => {
+                      setChangingKey(false);
+                      setSequence([]);
+                      setHint('');
+                    }}
+                  >
+                    Keep current
+                  </button>
+                </div>
               </div>
 
               <div className="lock-slots" aria-label="New picture sequence">

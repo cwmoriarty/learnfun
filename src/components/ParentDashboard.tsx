@@ -19,6 +19,7 @@ import {
 import {
   createCloudFamily,
   deleteCloudFamily,
+  registerPasscodeInCloud,
   type SyncStatusState,
 } from '../engine/cloudSync';
 import { GAME_BY_ID, GAMES } from '../games/registry';
@@ -1199,9 +1200,32 @@ export function ParentDashboard({
         familySalt={family.id}
         theme={profile.settings.theme}
         onClose={() => setEditOpen(false)}
-        onSave={(updates) => {
-          onUpdateProfile(profile.id, (p) => updateChildProfileDetails(p, updates, family.id));
+        onSave={async (updates) => {
+          const updatedProfile = updateChildProfileDetails(profile, updates, family.id);
+          if (updates.pictureSequence) {
+            const candidateFamily: FamilySpace = {
+              ...family,
+              profiles: family.profiles.map((p) => (p.id === profile.id ? updatedProfile : p)),
+              updatedAt: Date.now(),
+            };
+            const res = await registerPasscodeInCloud(
+              candidateFamily,
+              profile.id,
+              updates.pictureSequence
+            );
+            if (res.ok) {
+              onLinkCloudFamily(res.family);
+              showNote(`Updated ${updates.name}'s picture key across devices`, 'good');
+              return { ok: true };
+            }
+            if (res.taken) {
+              return { ok: false, error: res.error };
+            }
+            // Offline fallback: update locally
+          }
+          onUpdateProfile(profile.id, () => updatedProfile);
           showNote(`Updated ${updates.name}'s profile`, 'good');
+          return { ok: true };
         }}
       />
 

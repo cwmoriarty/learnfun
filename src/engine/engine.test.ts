@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   authenticatePictureSequence,
+  generateRandomSequence,
   getBlockedFinalChoices,
   isPalindromicSequence,
   sha256Hex,
@@ -25,6 +26,7 @@ import {
   verifyParentPin,
 } from './storage';
 import {
+  SYNC_CODE_ALPHABET,
   formatSyncCode,
   isValidSyncCodeFormat,
   mergeFamilySpaces,
@@ -456,5 +458,20 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
     expect(
       authenticatePictureSequence(['star', 'train', 'sun', 'fox'], merged.profiles, merged.id).kind
     ).toBe('parent');
+  });
+
+  it('validates every character in SYNC_CODE_ALPHABET including L and generates valid random picture keys', () => {
+    expect(SYNC_CODE_ALPHABET).toHaveLength(32);
+    const firstHalf = SYNC_CODE_ALPHABET.slice(0, 16);
+    const secondHalf = SYNC_CODE_ALPHABET.slice(16, 32);
+    expect(isValidSyncCodeFormat(formatSyncCode(firstHalf))).toBe(true);
+    expect(isValidSyncCodeFormat(formatSyncCode(secondHalf))).toBe(true);
+    expect(normalizeSyncCode(formatSyncCode(secondHalf))).toBe(secondHalf);
+
+    const fam = createInitialFamilySpace();
+    for (let i = 0; i < 20; i++) {
+      const seq = generateRandomSequence(fam.profiles, fam.id);
+      expect(validateNewSequence(seq, fam.profiles, fam.id).valid).toBe(true);
+    }
   });
 });

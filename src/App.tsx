@@ -15,7 +15,12 @@ import {
   loadFamilySpaceSync,
   saveFamilySpace,
 } from './engine/storage';
-import { cloudSyncManager, type SyncStatusState } from './engine/cloudSync';
+import {
+  cloudSyncManager,
+  registerPasscodeInCloud,
+  type SyncStatusState,
+} from './engine/cloudSync';
+import { mergeFamilySpaces } from './engine/merge';
 import { pickNextCapsuleThreshold, pickNextWonderItem, type WonderItem } from './engine/wonderShelf';
 import { soundEngine } from './engine/audio';
 import { FREE_PLAY_TOYS } from './games/registry';
@@ -206,24 +211,75 @@ export function App() {
     }
   };
 
-  const handleCreateChild = (data: {
+  const handleCreateChild = async (data: {
     name: string;
     avatarId: string;
     age: number;
     pictureSequence: string[];
-  }) => {
+  }): Promise<{ ok: true } | { ok: false; error: string }> => {
     const profile = createChildProfile({
       ...data,
       familySalt: familyRef.current.id,
       theme: activeTheme,
     });
-    commitFamily((prev) => ({
-      ...prev,
-      profiles: [...prev.profiles, profile],
-    }));
+    const candidateFamily: FamilySpace = {
+      ...familyRef.current,
+      profiles: [...familyRef.current.profiles, profile],
+      updatedAt: Date.now(),
+    };
+
+    // Register the 4-picture passcode in Cloudflare D1 so login works from any device
+    const reg = await registerPasscodeInCloud(candidateFamily, profile.id, data.pictureSequence);
+    if (!reg.ok && reg.taken) {
+      return { ok: false, error: reg.error };
+    }
+
+    if (reg.ok) {
+      cloudSyncManager.markLinked(reg.family);
+      commitFamily(() => reg.family, { skipCloud: true });
+    } else {
+      // Offline or transient network issue: save locally so the child can play immediately
+      commitFamily(() => candidateFamily);
+    }
+
     setOnboardingOpen(false);
     if (view.kind === 'lock') {
       setView({ kind: 'playroom', profileId: profile.id });
+    }
+    return { ok: true };
+  };
+
+  const handleCloudPasscodeLogin = (result: {
+    mode: 'child' | 'parent';
+    profileId: string;
+    family: FamilySpace;
+  }) => {
+    const local = familyRef.current;
+    const hasLocalData = local.profiles.length > 0 || local.trials.length > 0;
+    const adopted: FamilySpace = hasLocalData
+      ? {
+          ...mergeFamilySpaces(local, result.family),
+          syncCode: result.family.syncCode,
+          syncRevision: result.family.syncRevision,
+          lastSyncedAt: result.family.lastSyncedAt,
+        }
+      : result.family;
+
+    cloudSyncManager.markLinked(adopted);
+    commitFamily(() => adopted, { skipCloud: true });
+
+    const matched =
+      adopted.profiles.find((p) => p.id === result.profileId) ?? adopted.profiles[0];
+    if (!matched) return;
+
+    if (result.mode === 'parent') {
+      if (matched.settings.parentPinHash) {
+        setPendingPinProfile(matched);
+      } else {
+        setView({ kind: 'parent', profileId: matched.id });
+      }
+    } else {
+      setView({ kind: 'playroom', profileId: matched.id });
     }
   };
 
@@ -411,6 +467,7 @@ export function App() {
                 setView({ kind: 'parent', profileId: p.id });
               }
             }}
+            onCloudLogin={handleCloudPasscodeLogin}
             onOpenOnboarding={() => setOnboardingOpen(true)}
             onOpenJoinSync={() => setJoinSyncGateOpen(true)}
             onRequestParentRecovery={() => setRecoveryGateOpen(true)}

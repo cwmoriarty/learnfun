@@ -4,6 +4,7 @@ import {
   AVATAR_OPTIONS,
   PASSWORD_LENGTH,
   PASSWORD_PICTURES,
+  generateRandomSequence,
   getBlockedFinalChoices,
   validateNewSequence,
 } from '../engine/pictureAuth';
@@ -23,7 +24,7 @@ interface OnboardingModalProps {
     avatarId: string;
     age: number;
     pictureSequence: string[];
-  }) => void;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
   onClose: () => void;
 }
 
@@ -41,6 +42,7 @@ export function OnboardingModal({
   const [age, setAge] = useState<number>(6);
   const [sequence, setSequence] = useState<string[]>([]);
   const [hint, setHint] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const blockedFinal = useMemo(
     () => getBlockedFinalChoices(sequence, existingProfiles, familySalt),
@@ -54,6 +56,7 @@ export function OnboardingModal({
     setAge(6);
     setSequence([]);
     setHint('');
+    setSaving(false);
   };
 
   const handleClose = () => {
@@ -74,7 +77,8 @@ export function OnboardingModal({
     setHint('');
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
+    if (saving) return;
     const check = validateNewSequence(sequence, existingProfiles, familySalt);
     if (!check.valid) {
       soundEngine.playNeutralTryAgain();
@@ -85,13 +89,21 @@ export function OnboardingModal({
       }
       return;
     }
-    soundEngine.playSuccess();
-    onCreate({
+    setSaving(true);
+    setHint('');
+    const result = await onCreate({
       name: name.trim(),
       avatarId,
       age,
       pictureSequence: sequence,
     });
+    setSaving(false);
+    if (!result.ok) {
+      soundEngine.playNeutralTryAgain();
+      setHint(result.error);
+      return;
+    }
+    soundEngine.playSuccess();
     resetAll();
   };
 
@@ -146,8 +158,10 @@ export function OnboardingModal({
             <button
               type="button"
               className="btn-quiet"
+              disabled={saving}
               onClick={() => {
                 setSequence([]);
+                setHint('');
                 setStep('details');
               }}
             >
@@ -156,10 +170,10 @@ export function OnboardingModal({
             <button
               type="button"
               className="btn-primary"
-              disabled={!validation.valid}
-              onClick={handleConfirm}
+              disabled={!validation.valid || saving}
+              onClick={() => void handleConfirm()}
             >
-              Save profile
+              {saving ? 'Saving…' : 'Save profile'}
             </button>
           </>
         )
@@ -324,11 +338,24 @@ export function OnboardingModal({
             })}
           </div>
 
-          {sequence.length > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-soft"
+              disabled={saving}
+              onClick={() => {
+                soundEngine.playTap();
+                setSequence(generateRandomSequence(existingProfiles, familySalt));
+                setHint('');
+              }}
+            >
+              Suggest 4 pictures
+            </button>
+            {sequence.length > 0 && (
               <button
                 type="button"
                 className="btn-quiet"
+                disabled={saving}
                 onClick={() => {
                   setSequence([]);
                   setHint('');
@@ -336,8 +363,8 @@ export function OnboardingModal({
               >
                 Clear sequence
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </ModalDialog>

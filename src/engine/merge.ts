@@ -14,11 +14,7 @@ export const SYNC_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const SYNC_CODE_LENGTH = 16;
 
 export function normalizeSyncCode(raw: string): string {
-  return raw
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .replace(/O/g, '0')
-    .replace(/[IL]/g, '1');
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 export function isValidSyncCodeFormat(raw: string): boolean {

@@ -22,11 +22,14 @@ export interface SyncStatusState {
 interface SyncApiPayload {
   ok: boolean;
   error?: string;
+  reason?: string;
   syncCode?: string;
   revision?: number;
   updatedAt?: number;
   family?: unknown;
   deleted?: boolean;
+  mode?: 'child' | 'parent';
+  profileId?: string;
 }
 
 export function resolveSyncApiBase(): string {
@@ -46,7 +49,7 @@ async function fetchSyncApi(
     syncCode?: string;
     body?: unknown;
   }
-): Promise<{ ok: true; status: number; data: SyncApiPayload } | { ok: false; status: number; error: string; offline: boolean }> {
+): Promise<{ ok: true; status: number; data: SyncApiPayload } | { ok: false; status: number; reason?: string; error: string; offline: boolean }> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
 
@@ -78,6 +81,7 @@ async function fetchSyncApi(
       return {
         ok: false,
         status: resp.status,
+        reason: data.reason,
         error: data.error || `Sync failed (${resp.status}).`,
         offline: false,
       };
@@ -332,6 +336,130 @@ export async function pushCloudFamily(localFamily: FamilySpace): Promise<
   };
 
   return { ok: true, family: nextFamily, revision };
+}
+
+/**
+ * Registers a child's 4-picture passcode in the central Cloudflare D1 database
+ * (creating a cloud Family Space automatically if this device isn't linked yet)
+ * so the child or parent can sign in from any other device with those 4 pictures.
+ */
+export async function registerPasscodeInCloud(
+  candidateFamily: FamilySpace,
+  profileId: string,
+  sequence: string[]
+): Promise<
+  | { ok: true; syncCode: string; revision: number; family: FamilySpace }
+  | { ok: false; taken: boolean; error: string; offline: boolean }
+> {
+  const payloadFamily = stripSyncSecretsForCloud({
+    ...candidateFamily,
+    updatedAt: Math.max(Date.now(), candidateFamily.updatedAt),
+  });
+
+  const res = await fetchSyncApi('/api/passcode/register', {
+    method: 'POST',
+    syncCode: candidateFamily.syncCode,
+    body: {
+      family: payloadFamily,
+      profileId,
+      sequence,
+    },
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      taken: res.status === 409 || res.reason === 'taken',
+      error: res.error,
+      offline: res.offline,
+    };
+  }
+
+  const syncCode = res.data.syncCode ? formatSyncCode(res.data.syncCode) : candidateFamily.syncCode ?? '';
+  const remote = parseRemoteFamily(res.data.family);
+  if (!syncCode || !remote) {
+    return { ok: false, taken: false, error: 'Unexpected response from server.', offline: false };
+  }
+
+  const now = Date.now();
+  const revision = res.data.revision ?? 1;
+  return {
+    ok: true,
+    syncCode,
+    revision,
+    family: {
+      ...remote,
+      syncCode,
+      syncRevision: revision,
+      lastSyncedAt: now,
+    },
+  };
+}
+
+/**
+ * Looks up a 4-picture passcode in the central Cloudflare D1 database so a player
+ * (forward) or parent (reverse) can log in directly on any device.
+ */
+export async function loginWithPasscodeInCloud(sequence: string[]): Promise<
+  | {
+      ok: true;
+      mode: 'child' | 'parent';
+      profileId: string;
+      syncCode: string;
+      revision: number;
+      family: FamilySpace;
+    }
+  | {
+      ok: false;
+      notFound: boolean;
+      rateLimited: boolean;
+      error: string;
+      offline: boolean;
+    }
+> {
+  const res = await fetchSyncApi('/api/passcode/login', {
+    method: 'POST',
+    body: { sequence },
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      notFound: res.status === 404 || res.reason === 'not_found',
+      rateLimited: res.status === 429 || res.reason === 'rate_limited',
+      error: res.error,
+      offline: res.offline,
+    };
+  }
+
+  const mode = res.data.mode === 'parent' ? 'parent' : 'child';
+  const profileId = res.data.profileId ?? '';
+  const syncCode = res.data.syncCode ? formatSyncCode(res.data.syncCode) : '';
+  const remote = parseRemoteFamily(res.data.family);
+  if (!profileId || !syncCode || !remote) {
+    return {
+      ok: false,
+      notFound: false,
+      rateLimited: false,
+      error: 'Cloud account could not be loaded.',
+      offline: false,
+    };
+  }
+
+  const revision = res.data.revision ?? 1;
+  return {
+    ok: true,
+    mode,
+    profileId,
+    syncCode,
+    revision,
+    family: {
+      ...remote,
+      syncCode,
+      syncRevision: revision,
+      lastSyncedAt: Date.now(),
+    },
+  };
 }
 
 /** Permanently deletes the Family Space from Cloudflare D1 (local data remains on device). */

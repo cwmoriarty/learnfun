@@ -235,3 +235,26 @@ export function getShuffledPictures(seed: number): PasswordPicture[] {
   }
   return arr;
 }
+
+/**
+ * Generates a memorable random 4-picture non-palindromic sequence (using 4 distinct pictures)
+ * that does not collide with any existing local sibling profile.
+ */
+export function generateRandomSequence(
+  profiles: ChildProfile[],
+  familySalt: string,
+  ignoreProfileId?: string
+): string[] {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const pool = [...PASSWORD_PICTURES];
+    const picked: string[] = [];
+    for (let i = 0; i < PASSWORD_LENGTH; i++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      picked.push(pool.splice(idx, 1)[0].id);
+    }
+    if (validateNewSequence(picked, profiles, familySalt, ignoreProfileId).valid) {
+      return picked;
+    }
+  }
+  return ['acorn', 'fox', 'boat', 'star'];
+}
