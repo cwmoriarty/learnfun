@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PASSCODE_CATEGORIES,
+  PASSWORD_PICTURES,
   authenticatePictureSequence,
   decodePasscodeNumber,
   encodePasscodeNumber,
@@ -552,5 +553,48 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
     const num = encodePasscodeNumber(sample)!;
     expect(num).toMatch(/^\d{3}-\d{4}$/);
     expect(decodePasscodeNumber(num)).toEqual(sample);
+  });
+
+  it('freezes production passcode IDs, index order, and golden encodings for forward compatibility', () => {
+    // Frozen legacy v1 IDs (never rename or remove)
+    expect(PASSWORD_PICTURES.map((p) => p.id)).toEqual([
+      'acorn', 'leaf', 'tulip', 'mushroom',
+      'fox', 'owl', 'turtle', 'whale',
+      'boat', 'kite', 'train', 'lantern',
+      'sun', 'moon', 'cloud', 'star',
+    ]);
+
+    // Frozen production v2 5-category IDs & indices (7-digit passcode numbers depend on exact order)
+    expect(PASSCODE_CATEGORIES.map((c) => c.id)).toEqual([
+      'animal', 'food', 'vehicle', 'letter', 'clothing',
+    ]);
+    expect(PASSCODE_CATEGORIES[0].items.map((i) => i.id)).toEqual([
+      'an_fox', 'an_cat', 'an_dog', 'an_bear', 'an_rabbit', 'an_owl', 'an_frog', 'an_whale',
+      'an_penguin', 'an_turtle', 'an_lion', 'an_panda', 'an_duck', 'an_bee', 'an_octopus', 'an_dino',
+    ]);
+    expect(PASSCODE_CATEGORIES[1].items.map((i) => i.id)).toEqual([
+      'fd_apple', 'fd_banana', 'fd_berry', 'fd_pizza', 'fd_cake', 'fd_donut', 'fd_icecream', 'fd_cookie',
+      'fd_carrot', 'fd_cheese', 'fd_egg', 'fd_bread', 'fd_corn', 'fd_melon', 'fd_pretzel', 'fd_cherry',
+    ]);
+    expect(PASSCODE_CATEGORIES[2].items.map((i) => i.id)).toEqual([
+      'vh_car', 'vh_bus', 'vh_train', 'vh_boat', 'vh_plane', 'vh_rocket', 'vh_bike', 'vh_truck',
+      'vh_heli', 'vh_sub', 'vh_balloon', 'vh_tractor', 'vh_scooter', 'vh_ship', 'vh_blimp', 'vh_sled',
+    ]);
+    expect(PASSCODE_CATEGORIES[3].items.map((i) => i.id)).toEqual([
+      'lt_a', 'lt_b', 'lt_c', 'lt_d', 'lt_e', 'lt_f', 'lt_g', 'lt_h',
+      'lt_k', 'lt_m', 'lt_n', 'lt_p', 'lt_r', 'lt_s', 'lt_t', 'lt_w',
+    ]);
+    expect(PASSCODE_CATEGORIES[4].items.map((i) => i.id)).toEqual([
+      'cl_hat', 'cl_crown', 'cl_boot', 'cl_sock', 'cl_coat', 'cl_shirt', 'cl_dress', 'cl_scarf',
+      'cl_mitten', 'cl_glasses', 'cl_cap', 'cl_shorts', 'cl_bow', 'cl_bag', 'cl_cape', 'cl_beanie',
+    ]);
+
+    // Frozen golden 7-digit encoding & SHA-256 hash stability
+    const goldenSeq = ['an_fox', 'fd_pizza', 'vh_rocket', 'lt_m', 'cl_crown'];
+    expect(encodePasscodeNumber(goldenSeq)).toBe('001-3713');
+    expect(decodePasscodeNumber('001-3713')).toEqual(goldenSeq);
+    expect(sha256Hex(`learnfun-global-passcode-v1::${goldenSeq.join('>')}`)).toBe(
+      '6e30b5cfe322fe7f5076f08961638b9b5a1daffbb73eecd43a16014b88857c3a'
+    );
   });
 });
