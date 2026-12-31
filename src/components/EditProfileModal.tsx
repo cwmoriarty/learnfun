@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ChildProfile, ThemeId } from '../types/models';
 import {
   AVATAR_OPTIONS,
+  PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
-  PASSWORD_PICTURES,
   generateRandomSequence,
   getBlockedFinalChoices,
+  getPasscodeItemLabel,
   validateNewSequence,
 } from '../engine/pictureAuth';
 import { ModalDialog } from './ModalDialog';
-import { PictureArt } from './Icons';
+import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
 import { soundEngine } from '../engine/audio';
 
@@ -207,7 +208,11 @@ export function EditProfileModal({
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: '0.92rem' }}>New 4-picture key</strong>
+                <strong style={{ fontSize: '0.92rem' }}>
+                  {sequence.length < PASSWORD_LENGTH
+                    ? `Step ${sequence.length + 1} of ${PASSWORD_LENGTH} · ${PASSCODE_CATEGORIES[sequence.length].prompt}`
+                    : `Ready: ${sequence.map(getPasscodeItemLabel).join(' · ')}`}
+                </strong>
                 <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                   <button
                     type="button"
@@ -236,27 +241,33 @@ export function EditProfileModal({
                 </div>
               </div>
 
-              <div className="lock-slots" aria-label="New picture sequence">
-                {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
+              <div className="lock-slots" aria-label="New 5-picture sequence">
+                {PASSCODE_CATEGORIES.map((cat, idx) => {
                   const picId = sequence[idx];
+                  const isActive = idx === sequence.length;
                   return (
-                    <button
-                      key={idx}
-                      type="button"
-                      className={`lock-slot ${picId ? 'filled' : ''}`}
-                      disabled={!picId}
-                      onClick={() => setSequence((prev) => prev.slice(0, idx))}
-                      aria-label={picId ? `Clear slot ${idx + 1}` : `Empty slot ${idx + 1}`}
-                      style={{ padding: 0 }}
-                    >
-                      {picId ? (
-                        <PictureArt id={picId} theme={theme} size={50} />
-                      ) : (
-                        <span className="tabular" style={{ color: 'var(--ink-muted)' }}>
-                          {idx + 1}
-                        </span>
-                      )}
-                    </button>
+                    <div key={cat.id} className="lock-slot-wrap">
+                      <button
+                        type="button"
+                        className={`lock-slot ${picId ? 'filled' : ''} ${isActive ? 'active' : ''}`}
+                        disabled={!picId || saving}
+                        onClick={() => {
+                          setSequence((prev) => prev.slice(0, idx));
+                          setHint('');
+                        }}
+                        aria-label={picId ? `Change ${cat.label}` : `${cat.label} slot`}
+                        style={{ padding: 0 }}
+                      >
+                        {picId ? (
+                          <PasscodeTileArt id={picId} theme={theme} size={44} />
+                        ) : (
+                          <span className="tabular" style={{ color: isActive ? 'var(--accent)' : 'var(--ink-muted)' }}>
+                            {idx + 1}
+                          </span>
+                        )}
+                      </button>
+                      <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{cat.label}</span>
+                    </div>
                   );
                 })}
               </div>
@@ -267,25 +278,27 @@ export function EditProfileModal({
                 </p>
               )}
 
-              <div className="picture-grid" role="group" aria-label="Picture key choices">
-                {PASSWORD_PICTURES.map((pic) => {
-                  const isBlocked =
-                    sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(pic.id);
-                  return (
-                    <button
-                      key={pic.id}
-                      type="button"
-                      className="picture-tile"
-                      disabled={sequence.length >= PASSWORD_LENGTH || isBlocked}
-                      onClick={() => handlePickPicture(pic.id)}
-                      aria-label={pic.label}
-                    >
-                      <PictureArt id={pic.id} theme={theme} size={48} />
-                      <span className="picture-tile-label">{pic.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {sequence.length < PASSWORD_LENGTH && (
+                <div className="picture-grid" role="group" aria-label={`${PASSCODE_CATEGORIES[sequence.length].label} choices`}>
+                  {PASSCODE_CATEGORIES[sequence.length].items.map((pic) => {
+                    const isBlocked =
+                      sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(pic.id);
+                    return (
+                      <button
+                        key={pic.id}
+                        type="button"
+                        className="picture-tile"
+                        disabled={saving || isBlocked}
+                        onClick={() => handlePickPicture(pic.id)}
+                        aria-label={pic.label}
+                      >
+                        <PasscodeTileArt id={pic.id} theme={theme} size={46} />
+                        <span className="picture-tile-label">{pic.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChildProfile, FamilySpace, ThemeId } from '../types/models';
 import {
+  LEGACY_PASSWORD_LENGTH,
+  PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
   PASSWORD_PICTURES,
   authenticatePictureSequence,
+  getShuffledCategoryItems,
   getShuffledPictures,
 } from '../engine/pictureAuth';
 import { loginWithPasscodeInCloud } from '../engine/cloudSync';
 import { PictureArt, UiIcon } from './Icons';
+import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
 import { KawaiiGuideBubble, type KawaiiMood } from './KawaiiGuide';
 import { soundEngine } from '../engine/audio';
@@ -40,7 +44,6 @@ function KawaiiSurroundAccents({ bauhaus }: { bauhaus: boolean }) {
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {/* Left fluffy kawaii cloud */}
       <g transform="translate(54 32)">
         <path
           d="M16 38 H72 C80 38 85 33 84 26 C83 20 78 16 71 17 C69 8 60 3 50 5 C43 6 38 11 36 17 C28 16 21 20 20 27 C13 28 10 34 16 38 Z"
@@ -50,7 +53,6 @@ function KawaiiSurroundAccents({ bauhaus }: { bauhaus: boolean }) {
           strokeLinejoin="round"
         />
       </g>
-      {/* Right fluffy kawaii cloud */}
       <g transform="translate(888 26)">
         <path
           d="M14 36 H68 C75 36 80 31 79 25 C78 19 73 16 67 16 C65 8 56 4 47 5 C40 6 35 11 34 16 C26 15 19 19 19 25 C12 26 9 32 14 36 Z"
@@ -60,7 +62,6 @@ function KawaiiSurroundAccents({ bauhaus }: { bauhaus: boolean }) {
           strokeLinejoin="round"
         />
       </g>
-      {/* Soft pastel 4-point kawaii sparkles scattered in outer margins */}
       <path d="M192 52 L195 60 L203 63 L195 66 L192 74 L189 66 L181 63 L189 60 Z" fill="#f5c754" />
       <path d="M846 60 L848.5 67 L855.5 69.5 L848.5 72 L846 79 L843.5 72 L836.5 69.5 L843.5 67 Z" fill="#f59aa0" />
       <path d="M44 334 L46.5 341 L53.5 343.5 L46.5 346 L44 353 L41.5 346 L34.5 343.5 L41.5 341 Z" fill="#82c49e" />
@@ -69,28 +70,12 @@ function KawaiiSurroundAccents({ bauhaus }: { bauhaus: boolean }) {
       <circle cx="944" cy="236" r="4.5" fill="#82c49e" opacity="0.7" />
       <circle cx="222" cy="182" r="3.5" fill="#66a5cc" opacity="0.6" />
       <circle cx="820" cy="186" r="3.5" fill="#f5c754" opacity="0.75" />
-      {/* Gentle curved meadow wisps beneath outer flanking buddies */}
-      <path
-        d="M36 226 Q104 206 174 226"
-        fill="none"
-        stroke="#82c49e"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        opacity="0.45"
-      />
-      <path
-        d="M866 228 Q934 208 1004 228"
-        fill="none"
-        stroke="#82c49e"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        opacity="0.45"
-      />
+      <path d="M36 226 Q104 206 174 226" fill="none" stroke="#82c49e" strokeWidth="3.5" strokeLinecap="round" opacity="0.45" />
+      <path d="M866 228 Q934 208 1004 228" fill="none" stroke="#82c49e" strokeWidth="3.5" strokeLinecap="round" opacity="0.45" />
     </svg>
   );
 }
 
-/** Tiny flanking kawaii sparkle beside the welcome title (omitted in Bauhaus). */
 function KawaiiTitleSparkle({ color = '#f5c754', size = 18 }: { color?: string; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" style={{ flexShrink: 0 }}>
@@ -117,18 +102,33 @@ export function PictureLockScreen({
   onOpenJoinSync,
   onRequestParentRecovery,
 }: PictureLockScreenProps) {
+  const hasLegacyProfile = profiles.some((p) => p.pictureSequence.length === LEGACY_PASSWORD_LENGTH);
+  const allLegacyOnly = profiles.length > 0 && profiles.every((p) => p.pictureSequence.length === LEGACY_PASSWORD_LENGTH);
+
   const [entered, setEntered] = useState<string[]>([]);
   const [showPicturePadOnEmpty, setShowPicturePadOnEmpty] = useState(false);
+  const [reverseMode, setReverseMode] = useState(false);
+  const [legacyMode, setLegacyMode] = useState(allLegacyOnly);
   const [checkingCloud, setCheckingCloud] = useState(false);
   const [status, setStatus] = useState<{ tone: 'neutral' | 'warn' | 'good'; text: string }>({
     tone: 'neutral',
-    text: 'Tap your 4 pictures in order',
+    text: '',
   });
   const [gridSeed, setGridSeed] = useState(1);
   const timerRef = useRef<number | null>(null);
   const activeLookupRef = useRef(0);
 
   const showingPad = profiles.length > 0 || showPicturePadOnEmpty;
+  const targetLength = legacyMode ? LEGACY_PASSWORD_LENGTH : PASSWORD_LENGTH;
+
+  // Ordered categories for the 5-step ST Math passcode (reversed for Parent Mode)
+  const orderedCategories = useMemo(
+    () => (reverseMode ? [...PASSCODE_CATEGORIES].reverse() : [...PASSCODE_CATEGORIES]),
+    [reverseMode]
+  );
+
+  const activeStepIndex = Math.min(entered.length, targetLength - 1);
+  const activeCategory = orderedCategories[activeStepIndex];
 
   const clearPendingTimer = () => {
     if (timerRef.current !== null) {
@@ -141,25 +141,31 @@ export function PictureLockScreen({
     return () => clearPendingTimer();
   }, []);
 
-  const pictures = useMemo(
-    () => (shuffleGrid ? getShuffledPictures(gridSeed) : PASSWORD_PICTURES),
-    [shuffleGrid, gridSeed]
-  );
-
   useEffect(() => {
-    setStatus({ tone: 'neutral', text: 'Tap your 4 pictures in order' });
-  }, [profiles.length, showPicturePadOnEmpty]);
+    if (allLegacyOnly) setLegacyMode(true);
+  }, [allLegacyOnly]);
+
+  const currentItems = useMemo(() => {
+    if (legacyMode) {
+      return shuffleGrid ? getShuffledPictures(gridSeed) : PASSWORD_PICTURES;
+    }
+    const catIdx = reverseMode ? PASSWORD_LENGTH - 1 - activeStepIndex : activeStepIndex;
+    return shuffleGrid
+      ? getShuffledCategoryItems(catIdx, gridSeed)
+      : PASSCODE_CATEGORIES[catIdx].items;
+  }, [legacyMode, shuffleGrid, gridSeed, reverseMode, activeStepIndex]);
 
   const handleTapPicture = async (picId: string, label: string) => {
-    if (checkingCloud || entered.length >= PASSWORD_LENGTH) return;
+    if (checkingCloud || entered.length >= targetLength) return;
     clearPendingTimer();
     soundEngine.playStep(entered.length);
     soundEngine.speak(label);
 
     const next = [...entered, picId];
     setEntered(next);
+    setStatus({ tone: 'neutral', text: '' });
 
-    if (next.length < PASSWORD_LENGTH) return;
+    if (next.length < targetLength) return;
 
     // 1. Instant local offline check first
     if (profiles.length > 0) {
@@ -236,7 +242,9 @@ export function PictureLockScreen({
 
   const isKawaii = theme === 'kawaii70s';
   const isBauhaus = theme === 'bauhaus';
-  const remainingCount = PASSWORD_LENGTH - entered.length;
+  const stepPrompt = legacyMode
+    ? 'Tap your 4 pictures in order'
+    : `${activeStepIndex + 1} of ${PASSWORD_LENGTH} · ${activeCategory.prompt}`;
   const kawaiiLockMood: KawaiiMood =
     status.tone === 'good'
       ? 'happy'
@@ -246,16 +254,16 @@ export function PictureLockScreen({
           ? 'curious'
           : 'guide';
   const kawaiiLockMessage = checkingCloud
-    ? 'Looking up your 4 pictures…'
+    ? 'Looking up your 5 pictures…'
     : status.tone === 'good'
       ? status.text
       : status.tone === 'warn'
         ? status.text === 'Try again'
           ? 'Try again! Take your time.'
           : status.text
-        : entered.length > 0 && remainingCount > 0
-          ? `${remainingCount} more ${remainingCount === 1 ? 'picture' : 'pictures'}!`
-          : 'Tap your 4 pictures in order!';
+        : legacyMode
+          ? 'Tap your 4 pictures in order!'
+          : `Step ${activeStepIndex + 1}: ${activeCategory.prompt}!`;
 
   // =========================================================================
   // Welcome Cover (no local players yet) — Kawaii surrounds, NOT a lineup
@@ -265,7 +273,6 @@ export function PictureLockScreen({
       <div className="welcome-stage">
         <KawaiiSurroundAccents bauhaus={isBauhaus} />
 
-        {/* Outer left & right surround friends (visible in wide container surrounds) */}
         <div className="welcome-surround welcome-surround-left-top" aria-hidden="true">
           <AvatarCharacter id="raccoon" theme={theme} size={108} />
         </div>
@@ -294,7 +301,6 @@ export function PictureLockScreen({
           </div>
 
           <div className="welcome-card-anchor">
-            {/* Characters peeking playfully over the top edge of the card */}
             <div className="welcome-peeker welcome-peeker-top-left" aria-hidden="true">
               <AvatarCharacter id="fox" theme={theme} size={86} />
             </div>
@@ -302,7 +308,6 @@ export function PictureLockScreen({
               <AvatarCharacter id="dragon" theme={theme} size={86} />
             </div>
 
-            {/* Compact-screen corner peekers along the bottom corners */}
             <div className="welcome-peeker welcome-peeker-bottom-left" aria-hidden="true">
               <AvatarCharacter id="raccoon" theme={theme} size={78} />
             </div>
@@ -316,21 +321,22 @@ export function PictureLockScreen({
                   theme={theme}
                   character="momo"
                   mood="guide"
-                  message="Pick 4 secret pictures to play on any device!"
-                  subtext="Tap them forwards to play, or backwards for grown-ups."
+                  message="Pick 5 secret pictures to play on any device!"
+                  subtext="Animal, food, vehicle, letter, and clothing."
                 />
               ) : (
                 <div className="welcome-card-copy">
                   <div className="welcome-mini-crest" aria-hidden="true">
-                    <PictureArt id="star" theme={theme} size={30} />
-                    <PictureArt id="acorn" theme={theme} size={30} />
-                    <PictureArt id="tulip" theme={theme} size={30} />
+                    <PasscodeTileArt id="an_fox" theme={theme} size={28} />
+                    <PasscodeTileArt id="fd_pizza" theme={theme} size={28} />
+                    <PasscodeTileArt id="vh_rocket" theme={theme} size={28} />
+                    <PasscodeTileArt id="cl_crown" theme={theme} size={28} />
                   </div>
                   <p className="welcome-card-headline">
-                    Pick 4 pictures as your key
+                    Pick 5 pictures as your key
                   </p>
                   <p className="welcome-card-sub">
-                    Tap forwards to play on any device, or backwards for Parent Mode.
+                    Animal, food, vehicle, letter, and clothing — works on any device.
                   </p>
                 </div>
               )}
@@ -373,11 +379,10 @@ export function PictureLockScreen({
   }
 
   // =========================================================================
-  // 4×4 Picture Password Board (works locally AND across devices via D1)
+  // 5-Step ST Math Picture Password Board (with Parent reverse & v1 fallback)
   // =========================================================================
   return (
     <div className="lock-stage">
-      {/* Calm outer-margin storybook buddies on wide screens */}
       <div className="lock-surround lock-surround-left" aria-hidden="true">
         <AvatarCharacter id="mossy" theme={theme} size={94} />
       </div>
@@ -389,13 +394,38 @@ export function PictureLockScreen({
         <div className="lock-header">
           <div className="welcome-wordmark-row">
             {!isBauhaus && <KawaiiTitleSparkle color="#f5c754" size={16} />}
-            <h1>Tap your pictures</h1>
+            <h1>{reverseMode && !legacyMode ? 'Parent Mode' : 'Tap your pictures'}</h1>
             {!isBauhaus && <KawaiiTitleSparkle color="#f59aa0" size={14} />}
           </div>
-          {!isKawaii && (
-            <p style={{ color: 'var(--ink-secondary)', maxWidth: 460 }}>
-              Forwards to play. Backwards for grown-ups.
-            </p>
+          {!legacyMode && (
+            <div className="segmented" role="group" aria-label="Sign-in direction">
+              <button
+                type="button"
+                aria-pressed={!reverseMode}
+                disabled={checkingCloud}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setReverseMode(false);
+                  setEntered([]);
+                  setStatus({ tone: 'neutral', text: '' });
+                }}
+              >
+                Kid sign-in
+              </button>
+              <button
+                type="button"
+                aria-pressed={reverseMode}
+                disabled={checkingCloud}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setReverseMode(true);
+                  setEntered([]);
+                  setStatus({ tone: 'neutral', text: '' });
+                }}
+              >
+                Parent (reverse)
+              </button>
+            </div>
           )}
         </div>
 
@@ -410,33 +440,49 @@ export function PictureLockScreen({
               live="polite"
               message={kawaiiLockMessage}
               subtext={
-                !checkingCloud && status.tone === 'neutral' && entered.length === 0
-                  ? 'Forwards to play. Backwards for grown-ups.'
+                !checkingCloud && status.tone === 'neutral' && !legacyMode
+                  ? reverseMode
+                    ? 'Enter your child’s 5 pictures backwards.'
+                    : 'Animal · Food · Vehicle · Letter · Clothing'
                   : undefined
               }
             />
           )}
 
+          {/* 5 category-labeled slots (or 4 slots in legacy mode) */}
           <div className="lock-slots" aria-label="Entered picture sequence">
-            {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
+            {Array.from({ length: targetLength }).map((_, idx) => {
               const id = entered[idx];
+              const isActive = !checkingCloud && idx === entered.length;
+              const catLabel = legacyMode ? `${idx + 1}` : orderedCategories[idx].label;
               return (
-                <div
-                  key={idx}
-                  className={`lock-slot ${id ? 'filled' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
-                >
-                  {id ? (
-                    <PictureArt id={id} theme={theme} size={56} />
-                  ) : (
-                    <span
-                      style={{
-                        width: 12,
-                        height: 12,
-                        borderRadius: '50%',
-                        background: 'var(--border-strong)',
-                      }}
-                    />
-                  )}
+                <div key={idx} className="lock-slot-wrap">
+                  <button
+                    type="button"
+                    className={`lock-slot ${id ? 'filled' : ''} ${isActive ? 'active' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
+                    disabled={!id || checkingCloud}
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setEntered((prev) => prev.slice(0, idx));
+                      setStatus({ tone: 'neutral', text: '' });
+                    }}
+                    aria-label={id ? `Change ${catLabel} slot` : `${catLabel} slot`}
+                    style={{ padding: 0 }}
+                  >
+                    {id ? (
+                      <PasscodeTileArt id={id} theme={theme} size={50} />
+                    ) : (
+                      <span
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: isActive ? 'var(--accent)' : 'var(--border-strong)',
+                        }}
+                      />
+                    )}
+                  </button>
+                  <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{catLabel}</span>
                 </div>
               );
             })}
@@ -448,12 +494,12 @@ export function PictureLockScreen({
               role="status"
               aria-live="polite"
             >
-              {status.text}
+              {status.text || stepPrompt}
             </div>
           )}
 
-          <div className="picture-grid" role="group" aria-label="Picture password board">
-            {pictures.map((pic) => (
+          <div className="picture-grid" role="group" aria-label={legacyMode ? 'Picture password board' : `${activeCategory.label} choices`}>
+            {currentItems.map((pic) => (
               <button
                 key={pic.id}
                 type="button"
@@ -462,7 +508,11 @@ export function PictureLockScreen({
                 onClick={() => void handleTapPicture(pic.id, pic.label)}
                 aria-label={pic.label}
               >
-                <PictureArt id={pic.id} theme={theme} size={64} />
+                {legacyMode ? (
+                  <PictureArt id={pic.id} theme={theme} size={62} />
+                ) : (
+                  <PasscodeTileArt id={pic.id} theme={theme} size={62} />
+                )}
                 <span className="picture-tile-label">{pic.label}</span>
               </button>
             ))}
@@ -480,6 +530,7 @@ export function PictureLockScreen({
                     activeLookupRef.current++;
                     soundEngine.playTap();
                     setEntered([]);
+                    setReverseMode(false);
                     setShowPicturePadOnEmpty(false);
                   }}
                 >
@@ -496,11 +547,27 @@ export function PictureLockScreen({
                   activeLookupRef.current++;
                   soundEngine.playTap();
                   setEntered([]);
-                  setStatus({ tone: 'neutral', text: 'Tap your 4 pictures in order' });
+                  setStatus({ tone: 'neutral', text: '' });
                 }}
               >
                 Clear
               </button>
+              {hasLegacyProfile && (
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  disabled={checkingCloud}
+                  onClick={() => {
+                    soundEngine.playTap();
+                    setLegacyMode((v) => !v);
+                    setReverseMode(false);
+                    setEntered([]);
+                    setStatus({ tone: 'neutral', text: '' });
+                  }}
+                >
+                  {legacyMode ? 'Use 5-step key' : 'Use 4-picture key'}
+                </button>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
               <button

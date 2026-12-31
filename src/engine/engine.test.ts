@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PASSCODE_CATEGORIES,
   authenticatePictureSequence,
   generateRandomSequence,
   getBlockedFinalChoices,
   isPalindromicSequence,
+  isValidLoginSequence,
+  isValidStoredProfileSequence,
   sha256Hex,
   validateNewSequence,
 } from './pictureAuth';
@@ -471,7 +474,64 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
     const fam = createInitialFamilySpace();
     for (let i = 0; i < 20; i++) {
       const seq = generateRandomSequence(fam.profiles, fam.id);
+      expect(seq).toHaveLength(5);
       expect(validateNewSequence(seq, fam.profiles, fam.id).valid).toBe(true);
+    }
+  });
+
+  it('supports 5-step ST Math category passcodes (16^5) and preserves legacy 4-picture accounts', () => {
+    expect(PASSCODE_CATEGORIES).toHaveLength(5);
+    for (const cat of PASSCODE_CATEGORIES) {
+      expect(cat.items).toHaveLength(16);
+    }
+
+    const fam = createInitialFamilySpace();
+    const v2Seq = ['an_fox', 'fd_pizza', 'vh_rocket', 'lt_m', 'cl_crown'];
+    const v1Seq = ['acorn', 'fox', 'boat', 'star'];
+
+    expect(isValidStoredProfileSequence(v2Seq)).toBe(true);
+    expect(isValidStoredProfileSequence(v1Seq)).toBe(true);
+    expect(isValidLoginSequence([...v2Seq].reverse())).toBe(true);
+    // Out-of-order categories rejected
+    expect(isValidStoredProfileSequence(['fd_pizza', 'an_fox', 'vh_rocket', 'lt_m', 'cl_crown'])).toBe(false);
+
+    const v2Child = createChildProfile({
+      name: 'Kiko',
+      avatarId: 'fox',
+      age: 7,
+      pictureSequence: v2Seq,
+      familySalt: fam.id,
+    });
+    const v1Child = createChildProfile({
+      name: 'Milo',
+      avatarId: 'raccoon',
+      age: 6,
+      pictureSequence: v1Seq,
+      familySalt: fam.id,
+    });
+    fam.profiles.push(v1Child, v2Child);
+
+    // Both v1 and v2 round-trip through JSON backup & authenticate forward + reverse
+    const restored = importFamilyJson(exportFamilyJson(fam));
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.family.profiles).toHaveLength(2);
+      expect(authenticatePictureSequence(v2Seq, restored.family.profiles, restored.family.id)).toMatchObject({
+        kind: 'child',
+        profile: { name: 'Kiko' },
+      });
+      expect(authenticatePictureSequence([...v2Seq].reverse(), restored.family.profiles, restored.family.id)).toMatchObject({
+        kind: 'parent',
+        profile: { name: 'Kiko' },
+      });
+      expect(authenticatePictureSequence(v1Seq, restored.family.profiles, restored.family.id)).toMatchObject({
+        kind: 'child',
+        profile: { name: 'Milo' },
+      });
+      expect(authenticatePictureSequence([...v1Seq].reverse(), restored.family.profiles, restored.family.id)).toMatchObject({
+        kind: 'parent',
+        profile: { name: 'Milo' },
+      });
     }
   });
 });

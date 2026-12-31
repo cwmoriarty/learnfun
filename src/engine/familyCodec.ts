@@ -13,17 +13,14 @@ import type {
 } from '../types/models';
 import { ALL_DOMAINS, createInitialDomainSkills } from './adaptive';
 import {
-  PASSWORD_LENGTH,
-  PASSWORD_PICTURES,
   hashSequence,
-  isPalindromicSequence,
+  isValidStoredProfileSequence,
 } from './pictureAuth';
 
 export const MAX_TRIALS_PER_PROFILE = 1200;
 export const MAX_TRIALS_GLOBAL = 4000;
 
 const VALID_THEMES = new Set<ThemeId>(['montessori', 'bauhaus', 'kawaii70s']);
-const VALID_PICTURE_IDS = new Set<string>(PASSWORD_PICTURES.map((p) => p.id));
 const VALID_FOCUS_MODES = new Set<DomainFocusMode>([
   'balanced',
   'stretch_strengths',
@@ -150,16 +147,13 @@ export function importFamilyJson(
       seenProfileIds.has(p.id) ||
       typeof p.name !== 'string' ||
       !Array.isArray(p.pictureSequence) ||
-      p.pictureSequence.length !== PASSWORD_LENGTH ||
-      !p.pictureSequence.every((s) => typeof s === 'string' && VALID_PICTURE_IDS.has(s))
+      !p.pictureSequence.every((s): s is string => typeof s === 'string') ||
+      !isValidStoredProfileSequence(p.pictureSequence)
     ) {
       return { ok: false, error: 'A child profile in the backup has an invalid ID or picture key.' };
     }
 
     const seq = p.pictureSequence as string[];
-    if (isPalindromicSequence(seq)) {
-      return { ok: false, error: 'A child profile has a palindromic picture key.' };
-    }
 
     const forwardHash = hashSequence(seq, familyId);
     const reverseHash = hashSequence([...seq].reverse(), familyId);

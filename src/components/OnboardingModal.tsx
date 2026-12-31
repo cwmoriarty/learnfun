@@ -2,14 +2,15 @@ import { useMemo, useState } from 'react';
 import type { ChildProfile, ThemeId } from '../types/models';
 import {
   AVATAR_OPTIONS,
+  PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
-  PASSWORD_PICTURES,
   generateRandomSequence,
   getBlockedFinalChoices,
+  getPasscodeItemLabel,
   validateNewSequence,
 } from '../engine/pictureAuth';
 import { ModalDialog } from './ModalDialog';
-import { PictureArt } from './Icons';
+import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
 import { KawaiiGuideBubble, type KawaiiMood, type KawaiiTone } from './KawaiiGuide';
 import { soundEngine } from '../engine/audio';
@@ -64,16 +65,18 @@ export function OnboardingModal({
     onClose();
   };
 
+  const activeCategoryIndex = Math.min(sequence.length, PASSWORD_LENGTH - 1);
+  const activeCategory = PASSCODE_CATEGORIES[activeCategoryIndex];
+
   const handlePickPicture = (picId: string) => {
-    if (sequence.length >= PASSWORD_LENGTH) return;
+    if (saving || sequence.length >= PASSWORD_LENGTH) return;
     if (sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(picId)) {
       soundEngine.playNeutralTryAgain();
-      setHint('Pick a different ending picture so backwards opens Parent Mode without matching.');
+      setHint('Another sibling already uses that key. Pick a different clothing item.');
       return;
     }
     soundEngine.playStep(sequence.length);
-    const next = [...sequence, picId];
-    setSequence(next);
+    setSequence((prev) => [...prev, picId]);
     setHint('');
   };
 
@@ -82,11 +85,11 @@ export function OnboardingModal({
     const check = validateNewSequence(sequence, existingProfiles, familySalt);
     if (!check.valid) {
       soundEngine.playNeutralTryAgain();
-      if (check.reason === 'palindrome') {
-        setHint('Cannot read the same forwards and backwards. Change one picture.');
-      } else if (check.reason === 'collision') {
-        setHint('Another profile already uses that sequence or its reverse. Pick a different one.');
-      }
+      setHint(
+        check.reason === 'collision'
+          ? 'Another profile already uses that sequence. Swap one picture.'
+          : 'Pick one picture from each of the 5 categories.'
+      );
       return;
     }
     setSaving(true);
@@ -109,7 +112,6 @@ export function OnboardingModal({
 
   const validation = validateNewSequence(sequence, existingProfiles, familySalt);
   const isKawaii = theme === 'kawaii70s';
-  const remainingPics = PASSWORD_LENGTH - sequence.length;
   const passwordMood: KawaiiMood = hint
     ? 'calm'
     : sequence.length === PASSWORD_LENGTH && validation.valid
@@ -125,15 +127,13 @@ export function OnboardingModal({
   const passwordMessage = hint
     ? hint
     : sequence.length === PASSWORD_LENGTH && validation.valid
-      ? `All set! Tap them backwards for Parent Mode.`
-      : sequence.length > 0
-        ? `Pick ${remainingPics} more ${remainingPics === 1 ? 'picture' : 'pictures'}!`
-        : 'Pick 4 pictures! Backwards opens Parent Mode.';
+      ? `All set! ${sequence.map(getPasscodeItemLabel).join(' · ')}`
+      : `Step ${activeCategoryIndex + 1} of ${PASSWORD_LENGTH}: ${activeCategory.prompt}!`;
 
   return (
     <ModalDialog
       open={open}
-      title={step === 'details' ? 'New player' : `${name.trim() || 'Pick'} pictures`}
+      title={step === 'details' ? 'New player' : `${name.trim() || 'Pick'} · 5 pictures`}
       onClose={handleClose}
       footer={
         step === 'details' ? (
@@ -150,7 +150,7 @@ export function OnboardingModal({
                 setStep('password');
               }}
             >
-              Choose picture key
+              Choose 5 pictures
             </button>
           </>
         ) : (
@@ -275,68 +275,73 @@ export function OnboardingModal({
               message={passwordMessage}
             />
           ) : (
-            <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)' }}>
-              Pick 4 pictures. Forwards to play. Backwards for grown-ups.
+            <p style={{ fontSize: '0.94rem', color: 'var(--ink-secondary)', textAlign: 'center', fontWeight: 500 }}>
+              {sequence.length === PASSWORD_LENGTH
+                ? `Ready: ${sequence.map(getPasscodeItemLabel).join(' · ')}`
+                : `Step ${activeCategoryIndex + 1} of ${PASSWORD_LENGTH} · ${activeCategory.prompt}`}
             </p>
           )}
 
-          <div className="lock-slots" aria-label="Selected picture sequence">
-            {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
+          {/* 5 category-labeled slots — tap any filled slot to change from that step */}
+          <div className="lock-slots" aria-label="Selected 5-picture sequence">
+            {PASSCODE_CATEGORIES.map((cat, idx) => {
               const picId = sequence[idx];
+              const isActive = idx === sequence.length;
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  className={`lock-slot ${picId ? 'filled' : ''}`}
-                  disabled={!picId}
-                  onClick={() => {
-                    soundEngine.playTap();
-                    setSequence((prev) => prev.slice(0, idx));
-                    setHint('');
-                  }}
-                  aria-label={picId ? `Clear slot ${idx + 1} (${picId})` : `Empty slot ${idx + 1}`}
-                  style={{ padding: 0 }}
-                >
-                  {picId ? <PictureArt id={picId} theme={theme} size={52} /> : <span className="tabular" style={{ color: 'var(--ink-muted)', fontSize: '1.05rem' }}>{idx + 1}</span>}
-                </button>
+                <div key={cat.id} className="lock-slot-wrap">
+                  <button
+                    type="button"
+                    className={`lock-slot ${picId ? 'filled' : ''} ${isActive ? 'active' : ''}`}
+                    disabled={!picId || saving}
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setSequence((prev) => prev.slice(0, idx));
+                      setHint('');
+                    }}
+                    aria-label={picId ? `Change ${cat.label} (${getPasscodeItemLabel(picId)})` : `${cat.label} slot`}
+                    style={{ padding: 0 }}
+                  >
+                    {picId ? (
+                      <PasscodeTileArt id={picId} theme={theme} size={46} />
+                    ) : (
+                      <span className="tabular" style={{ color: isActive ? 'var(--accent)' : 'var(--ink-muted)', fontSize: '1rem', fontWeight: 600 }}>
+                        {idx + 1}
+                      </span>
+                    )}
+                  </button>
+                  <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{cat.label}</span>
+                </div>
               );
             })}
           </div>
 
-          {!isKawaii &&
-            (hint ? (
-              <p role="status" style={{ fontSize: '0.86rem', color: 'var(--warn)', textAlign: 'center' }}>
-                {hint}
-              </p>
-            ) : sequence.length === PASSWORD_LENGTH && validation.valid ? (
-              <p role="status" style={{ fontSize: '0.86rem', color: 'var(--good)', textAlign: 'center' }}>
-                Ready. Reverse order will open Parent Mode for {name.trim()}.
-              </p>
-            ) : null)}
+          {!isKawaii && hint && (
+            <p role="status" style={{ fontSize: '0.88rem', color: 'var(--warn)', textAlign: 'center' }}>
+              {hint}
+            </p>
+          )}
 
-          <div className="picture-grid" role="group" aria-label="Picture password choices">
-            {PASSWORD_PICTURES.map((pic) => {
-              const isBlocked =
-                sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(pic.id);
-              return (
-                <button
-                  key={pic.id}
-                  type="button"
-                  className="picture-tile"
-                  disabled={sequence.length >= PASSWORD_LENGTH || isBlocked}
-                  onClick={() => handlePickPicture(pic.id)}
-                  aria-label={
-                    isBlocked
-                      ? `${pic.label} unavailable for final picture to keep forward and reverse distinct`
-                      : pic.label
-                  }
-                >
-                  <PictureArt id={pic.id} theme={theme} size={52} />
-                  <span className="picture-tile-label">{pic.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {sequence.length < PASSWORD_LENGTH && (
+            <div className="picture-grid" role="group" aria-label={`${activeCategory.label} choices`}>
+              {activeCategory.items.map((pic) => {
+                const isBlocked =
+                  sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(pic.id);
+                return (
+                  <button
+                    key={pic.id}
+                    type="button"
+                    className="picture-tile"
+                    disabled={saving || isBlocked}
+                    onClick={() => handlePickPicture(pic.id)}
+                    aria-label={pic.label}
+                  >
+                    <PasscodeTileArt id={pic.id} theme={theme} size={50} />
+                    <span className="picture-tile-label">{pic.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
             <button
@@ -349,7 +354,7 @@ export function OnboardingModal({
                 setHint('');
               }}
             >
-              Suggest 4 pictures
+              Suggest 5 pictures
             </button>
             {sequence.length > 0 && (
               <button
@@ -361,7 +366,7 @@ export function OnboardingModal({
                   setHint('');
                 }}
               >
-                Clear sequence
+                Start over
               </button>
             )}
           </div>

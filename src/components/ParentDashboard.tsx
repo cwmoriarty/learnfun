@@ -23,7 +23,8 @@ import {
   type SyncStatusState,
 } from '../engine/cloudSync';
 import { GAME_BY_ID, GAMES } from '../games/registry';
-import { PictureArt, UiIcon } from './Icons';
+import { UiIcon } from './Icons';
+import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
 import { ParentalGate } from './ParentalGate';
 import { EditProfileModal } from './EditProfileModal';
@@ -1047,17 +1048,17 @@ export function ParentDashboard({
             <h2 style={{ marginBottom: 'var(--space-3)' }}>Profiles & Security</h2>
             <div className="setting-row">
               <span>{profile.name}'s picture key (forward)</span>
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {profile.pictureSequence.map((id, i) => (
-                  <PictureArt key={i} id={id} theme={profile.settings.theme} size={42} />
+                  <PasscodeTileArt key={i} id={id} theme={profile.settings.theme} size={42} />
                 ))}
               </div>
             </div>
             <div className="setting-row">
               <span>Parent Mode key (reverse)</span>
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {[...profile.pictureSequence].reverse().map((id, i) => (
-                  <PictureArt key={i} id={id} theme={profile.settings.theme} size={42} />
+                  <PasscodeTileArt key={i} id={id} theme={profile.settings.theme} size={42} />
                 ))}
               </div>
             </div>

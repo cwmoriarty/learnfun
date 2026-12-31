@@ -6,6 +6,10 @@ export interface PasswordPicture {
   category: 'nature' | 'animals' | 'objects' | 'sky';
 }
 
+/**
+ * Legacy v1 16-picture set (preserved permanently for backwards compatibility
+ * with existing 4-picture accounts, Picture Sudoku, and Sun & Moon).
+ */
 export const PASSWORD_PICTURES: PasswordPicture[] = [
   // Row 1: Nature
   { id: 'acorn', label: 'Acorn', category: 'nature' },
@@ -29,6 +33,144 @@ export const PASSWORD_PICTURES: PasswordPicture[] = [
   { id: 'star', label: 'Star', category: 'sky' },
 ];
 
+export type PasscodeCategoryId = 'animal' | 'food' | 'vehicle' | 'letter' | 'clothing';
+
+export interface PasscodeItem {
+  id: string;
+  label: string;
+  category: PasscodeCategoryId;
+}
+
+export interface PasscodeCategory {
+  id: PasscodeCategoryId;
+  label: string;
+  prompt: string;
+  items: readonly PasscodeItem[];
+}
+
+/**
+ * Production v2 ST Math-style 5-step category passcode (16^5 = 1,048,576 unique keys).
+ * Because step 1 is always Animal and step 5 is always Clothing, forward (child) and
+ * reverse (Parent Mode) keys are completely disjoint and can never be palindromes.
+ */
+export const PASSCODE_CATEGORIES: readonly PasscodeCategory[] = [
+  {
+    id: 'animal',
+    label: 'Animal',
+    prompt: 'Pick an animal',
+    items: [
+      { id: 'an_fox', label: 'Fox', category: 'animal' },
+      { id: 'an_cat', label: 'Cat', category: 'animal' },
+      { id: 'an_dog', label: 'Dog', category: 'animal' },
+      { id: 'an_bear', label: 'Bear', category: 'animal' },
+      { id: 'an_rabbit', label: 'Rabbit', category: 'animal' },
+      { id: 'an_owl', label: 'Owl', category: 'animal' },
+      { id: 'an_frog', label: 'Frog', category: 'animal' },
+      { id: 'an_whale', label: 'Whale', category: 'animal' },
+      { id: 'an_penguin', label: 'Penguin', category: 'animal' },
+      { id: 'an_turtle', label: 'Turtle', category: 'animal' },
+      { id: 'an_lion', label: 'Lion', category: 'animal' },
+      { id: 'an_panda', label: 'Panda', category: 'animal' },
+      { id: 'an_duck', label: 'Duck', category: 'animal' },
+      { id: 'an_bee', label: 'Bee', category: 'animal' },
+      { id: 'an_octopus', label: 'Octopus', category: 'animal' },
+      { id: 'an_dino', label: 'Dino', category: 'animal' },
+    ],
+  },
+  {
+    id: 'food',
+    label: 'Food',
+    prompt: 'Pick a food',
+    items: [
+      { id: 'fd_apple', label: 'Apple', category: 'food' },
+      { id: 'fd_banana', label: 'Banana', category: 'food' },
+      { id: 'fd_berry', label: 'Berry', category: 'food' },
+      { id: 'fd_pizza', label: 'Pizza', category: 'food' },
+      { id: 'fd_cake', label: 'Cake', category: 'food' },
+      { id: 'fd_donut', label: 'Donut', category: 'food' },
+      { id: 'fd_icecream', label: 'Ice Cream', category: 'food' },
+      { id: 'fd_cookie', label: 'Cookie', category: 'food' },
+      { id: 'fd_carrot', label: 'Carrot', category: 'food' },
+      { id: 'fd_cheese', label: 'Cheese', category: 'food' },
+      { id: 'fd_egg', label: 'Egg', category: 'food' },
+      { id: 'fd_bread', label: 'Bread', category: 'food' },
+      { id: 'fd_corn', label: 'Corn', category: 'food' },
+      { id: 'fd_melon', label: 'Melon', category: 'food' },
+      { id: 'fd_pretzel', label: 'Pretzel', category: 'food' },
+      { id: 'fd_cherry', label: 'Cherry', category: 'food' },
+    ],
+  },
+  {
+    id: 'vehicle',
+    label: 'Vehicle',
+    prompt: 'Pick a vehicle',
+    items: [
+      { id: 'vh_car', label: 'Car', category: 'vehicle' },
+      { id: 'vh_bus', label: 'Bus', category: 'vehicle' },
+      { id: 'vh_train', label: 'Train', category: 'vehicle' },
+      { id: 'vh_boat', label: 'Boat', category: 'vehicle' },
+      { id: 'vh_plane', label: 'Plane', category: 'vehicle' },
+      { id: 'vh_rocket', label: 'Rocket', category: 'vehicle' },
+      { id: 'vh_bike', label: 'Bike', category: 'vehicle' },
+      { id: 'vh_truck', label: 'Truck', category: 'vehicle' },
+      { id: 'vh_heli', label: 'Copter', category: 'vehicle' },
+      { id: 'vh_sub', label: 'Sub', category: 'vehicle' },
+      { id: 'vh_balloon', label: 'Balloon', category: 'vehicle' },
+      { id: 'vh_tractor', label: 'Tractor', category: 'vehicle' },
+      { id: 'vh_scooter', label: 'Scooter', category: 'vehicle' },
+      { id: 'vh_ship', label: 'Ship', category: 'vehicle' },
+      { id: 'vh_blimp', label: 'Blimp', category: 'vehicle' },
+      { id: 'vh_sled', label: 'Sled', category: 'vehicle' },
+    ],
+  },
+  {
+    id: 'letter',
+    label: 'Letter',
+    prompt: 'Pick a letter',
+    items: [
+      { id: 'lt_a', label: 'A', category: 'letter' },
+      { id: 'lt_b', label: 'B', category: 'letter' },
+      { id: 'lt_c', label: 'C', category: 'letter' },
+      { id: 'lt_d', label: 'D', category: 'letter' },
+      { id: 'lt_e', label: 'E', category: 'letter' },
+      { id: 'lt_f', label: 'F', category: 'letter' },
+      { id: 'lt_g', label: 'G', category: 'letter' },
+      { id: 'lt_h', label: 'H', category: 'letter' },
+      { id: 'lt_k', label: 'K', category: 'letter' },
+      { id: 'lt_m', label: 'M', category: 'letter' },
+      { id: 'lt_n', label: 'N', category: 'letter' },
+      { id: 'lt_p', label: 'P', category: 'letter' },
+      { id: 'lt_r', label: 'R', category: 'letter' },
+      { id: 'lt_s', label: 'S', category: 'letter' },
+      { id: 'lt_t', label: 'T', category: 'letter' },
+      { id: 'lt_w', label: 'W', category: 'letter' },
+    ],
+  },
+  {
+    id: 'clothing',
+    label: 'Clothing',
+    prompt: 'Pick clothing',
+    items: [
+      { id: 'cl_hat', label: 'Hat', category: 'clothing' },
+      { id: 'cl_crown', label: 'Crown', category: 'clothing' },
+      { id: 'cl_boot', label: 'Boot', category: 'clothing' },
+      { id: 'cl_sock', label: 'Sock', category: 'clothing' },
+      { id: 'cl_coat', label: 'Coat', category: 'clothing' },
+      { id: 'cl_shirt', label: 'Shirt', category: 'clothing' },
+      { id: 'cl_dress', label: 'Dress', category: 'clothing' },
+      { id: 'cl_scarf', label: 'Scarf', category: 'clothing' },
+      { id: 'cl_mitten', label: 'Mitten', category: 'clothing' },
+      { id: 'cl_glasses', label: 'Glasses', category: 'clothing' },
+      { id: 'cl_cap', label: 'Cap', category: 'clothing' },
+      { id: 'cl_shorts', label: 'Shorts', category: 'clothing' },
+      { id: 'cl_bow', label: 'Bow', category: 'clothing' },
+      { id: 'cl_bag', label: 'Backpack', category: 'clothing' },
+      { id: 'cl_cape', label: 'Cape', category: 'clothing' },
+      { id: 'cl_beanie', label: 'Beanie', category: 'clothing' },
+    ],
+  },
+] as const;
+
 export const AVATAR_OPTIONS = [
   { id: 'raccoon', label: 'Raccoon' },
   { id: 'penguin', label: 'Penguin' },
@@ -44,7 +186,57 @@ export const AVATAR_OPTIONS = [
   { id: 'red_panda', label: 'Red Panda' },
 ] as const;
 
-export const PASSWORD_LENGTH = 4;
+export const PASSWORD_LENGTH = 5;
+export const LEGACY_PASSWORD_LENGTH = 4;
+
+const LEGACY_PICTURE_ID_SET = new Set<string>(PASSWORD_PICTURES.map((p) => p.id));
+const CATEGORY_ITEM_SETS: ReadonlyArray<Set<string>> = PASSCODE_CATEGORIES.map(
+  (c) => new Set(c.items.map((i) => i.id))
+);
+const ITEM_LABEL_MAP = new Map<string, string>([
+  ...PASSWORD_PICTURES.map((p) => [p.id, p.label] as [string, string]),
+  ...PASSCODE_CATEGORIES.flatMap((c) => c.items.map((i) => [i.id, i.label] as [string, string])),
+]);
+
+export function getPasscodeItemLabel(id: string): string {
+  return ITEM_LABEL_MAP.get(id) ?? id;
+}
+
+export function isValidV2ForwardSequence(sequence: readonly string[]): boolean {
+  if (sequence.length !== PASSWORD_LENGTH) return false;
+  for (let i = 0; i < PASSWORD_LENGTH; i++) {
+    if (!CATEGORY_ITEM_SETS[i].has(sequence[i])) return false;
+  }
+  return true;
+}
+
+export function isValidV2ReverseSequence(sequence: readonly string[]): boolean {
+  if (sequence.length !== PASSWORD_LENGTH) return false;
+  for (let i = 0; i < PASSWORD_LENGTH; i++) {
+    if (!CATEGORY_ITEM_SETS[PASSWORD_LENGTH - 1 - i].has(sequence[i])) return false;
+  }
+  return true;
+}
+
+export function isValidLegacyV1Sequence(sequence: readonly string[]): boolean {
+  if (sequence.length !== LEGACY_PASSWORD_LENGTH) return false;
+  if (!sequence.every((id) => LEGACY_PICTURE_ID_SET.has(id))) return false;
+  return !isPalindromicSequence(sequence);
+}
+
+/** Valid stored sequence for a ChildProfile (accepts both v2 5-step and legacy v1 4-step forever). */
+export function isValidStoredProfileSequence(sequence: readonly string[]): boolean {
+  return isValidV2ForwardSequence(sequence) || isValidLegacyV1Sequence(sequence);
+}
+
+/** Valid sequence submitted on the sign-in pad (forward child, reverse parent, or legacy v1). */
+export function isValidLoginSequence(sequence: readonly string[]): boolean {
+  return (
+    isValidV2ForwardSequence(sequence) ||
+    isValidV2ReverseSequence(sequence) ||
+    isValidLegacyV1Sequence(sequence)
+  );
+}
 
 /**
  * Pure TypeScript synchronous SHA-256 returning 64-character lowercase hex.
@@ -135,11 +327,11 @@ export function sha256Hex(input: string): string {
     .join('');
 }
 
-export function hashSequence(sequence: string[], familySalt: string): string {
+export function hashSequence(sequence: readonly string[], familySalt: string): string {
   return sha256Hex(`${familySalt}::${sequence.join('>')}`);
 }
 
-export function isPalindromicSequence(sequence: string[]): boolean {
+export function isPalindromicSequence(sequence: readonly string[]): boolean {
   if (sequence.length < 2) return true;
   for (let i = 0; i < Math.floor(sequence.length / 2); i++) {
     if (sequence[i] !== sequence[sequence.length - 1 - i]) {
@@ -154,13 +346,22 @@ export function validateNewSequence(
   profiles: ChildProfile[],
   familySalt: string,
   ignoreProfileId?: string
-): { valid: boolean; reason?: 'incomplete' | 'palindrome' | 'collision' } {
-  if (sequence.length !== PASSWORD_LENGTH) {
+): { valid: boolean; reason?: 'incomplete' | 'palindrome' | 'collision' | 'invalid_category' } {
+  const isV2 = sequence.length === PASSWORD_LENGTH;
+  const isLegacyV1 =
+    sequence.length === LEGACY_PASSWORD_LENGTH &&
+    sequence.every((id) => LEGACY_PICTURE_ID_SET.has(id));
+
+  if (!isV2 && !isLegacyV1) {
     return { valid: false, reason: 'incomplete' };
   }
-  if (isPalindromicSequence(sequence)) {
+  if (isV2 && !isValidV2ForwardSequence(sequence)) {
+    return { valid: false, reason: 'invalid_category' };
+  }
+  if (isLegacyV1 && isPalindromicSequence(sequence)) {
     return { valid: false, reason: 'palindrome' };
   }
+
   const forwardHash = hashSequence(sequence, familySalt);
   const reverseHash = hashSequence([...sequence].reverse(), familySalt);
 
@@ -181,8 +382,8 @@ export function validateNewSequence(
 }
 
 /**
- * Returns picture IDs that should be gently disabled for the final slot so
- * a child cannot accidentally pick a palindrome or collide with a sibling.
+ * Returns item IDs that should be gently disabled for the final slot so
+ * a child cannot collide with an existing local sibling (or pick a legacy palindrome).
  */
 export function getBlockedFinalChoices(
   partial: string[],
@@ -191,11 +392,19 @@ export function getBlockedFinalChoices(
   ignoreProfileId?: string
 ): Set<string> {
   const blocked = new Set<string>();
-  if (partial.length !== PASSWORD_LENGTH - 1) return blocked;
-  for (const pic of PASSWORD_PICTURES) {
-    const check = validateNewSequence([...partial, pic.id], profiles, familySalt, ignoreProfileId);
-    if (!check.valid) {
-      blocked.add(pic.id);
+  // Production v2 5-step category mode (4 selected -> choosing clothing step 5)
+  if (partial.length === PASSWORD_LENGTH - 1 && CATEGORY_ITEM_SETS[0].has(partial[0])) {
+    for (const item of PASSCODE_CATEGORIES[PASSWORD_LENGTH - 1].items) {
+      const check = validateNewSequence([...partial, item.id], profiles, familySalt, ignoreProfileId);
+      if (!check.valid) blocked.add(item.id);
+    }
+    return blocked;
+  }
+  // Legacy v1 4-step mode (3 selected -> choosing picture 4)
+  if (partial.length === LEGACY_PASSWORD_LENGTH - 1 && LEGACY_PICTURE_ID_SET.has(partial[0])) {
+    for (const pic of PASSWORD_PICTURES) {
+      const check = validateNewSequence([...partial, pic.id], profiles, familySalt, ignoreProfileId);
+      if (!check.valid) blocked.add(pic.id);
     }
   }
   return blocked;
@@ -211,7 +420,7 @@ export function authenticatePictureSequence(
   profiles: ChildProfile[],
   familySalt: string
 ): AuthMatch {
-  if (sequence.length !== PASSWORD_LENGTH) return { kind: 'none' };
+  if (!isValidLoginSequence(sequence)) return { kind: 'none' };
   const inputHash = hashSequence(sequence, familySalt);
 
   for (const profile of profiles) {
@@ -236,9 +445,22 @@ export function getShuffledPictures(seed: number): PasswordPicture[] {
   return arr;
 }
 
+export function getShuffledCategoryItems(categoryIndex: number, seed: number): PasscodeItem[] {
+  const cat = PASSCODE_CATEGORIES[categoryIndex];
+  if (!cat) return [];
+  const arr = [...cat.items];
+  let s = ((seed + 1) * 2654435761 + categoryIndex * 97) >>> 0;
+  for (let i = arr.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 /**
- * Generates a memorable random 4-picture non-palindromic sequence (using 4 distinct pictures)
- * that does not collide with any existing local sibling profile.
+ * Generates a memorable random 5-step ST Math category passcode
+ * (Animal -> Food -> Vehicle -> Letter -> Clothing) that does not collide locally.
  */
 export function generateRandomSequence(
   profiles: ChildProfile[],
@@ -246,15 +468,13 @@ export function generateRandomSequence(
   ignoreProfileId?: string
 ): string[] {
   for (let attempt = 0; attempt < 40; attempt++) {
-    const pool = [...PASSWORD_PICTURES];
-    const picked: string[] = [];
-    for (let i = 0; i < PASSWORD_LENGTH; i++) {
-      const idx = Math.floor(Math.random() * pool.length);
-      picked.push(pool.splice(idx, 1)[0].id);
-    }
+    const picked = PASSCODE_CATEGORIES.map((cat) => {
+      const idx = Math.floor(Math.random() * cat.items.length);
+      return cat.items[idx].id;
+    });
     if (validateNewSequence(picked, profiles, familySalt, ignoreProfileId).valid) {
       return picked;
     }
   }
-  return ['acorn', 'fox', 'boat', 'star'];
+  return ['an_fox', 'fd_pizza', 'vh_rocket', 'lt_m', 'cl_crown'];
 }

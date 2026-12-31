@@ -38,14 +38,14 @@
       <p class="meta">Effective December 2026 · learnfun by Christopher Moriarty</p>
 
       <div class="card">
-        <p><strong>Short version:</strong> learnfun is designed for children ages 4 to 10. It has zero ads, zero third-party analytics, zero behavioral tracking, and zero social feeds. Profiles sync across your devices using an anonymous hashed 4-picture key.</p>
+        <p><strong>Short version:</strong> learnfun is designed for children ages 4 to 10. It has zero ads, zero third-party analytics, zero behavioral tracking, and zero social feeds. Profiles sync across your devices using an anonymous hashed 5-picture key.</p>
       </div>
 
       <h2>1. Data stored on your device</h2>
       <p>When a parent creates a player profile, learnfun saves the child's chosen nickname, avatar, age (4–10), hashed picture sequence, theme preferences, and puzzle results locally on the device using browser storage (IndexedDB and localStorage) and, on iOS/iPadOS, a local Application Support backup file so the app also works offline.</p>
 
       <h2>2. Central Picture Key &amp; Cloud Sync (Cloudflare D1)</h2>
-      <p>When a player chooses a 4-picture passcode, learnfun registers a one-way SHA-256 hash of that picture sequence alongside your family's anonymous game progress in Cloudflare D1 so the child (forward) or parent (reverse) can sign in from iPad, iPhone, or web. No email address, account password, or child contact info is collected. Parents can also view their 16-character Family Sync Code, unlink a device, or permanently delete their cloud copy at any time in Parent Mode.</p>
+      <p>When a player chooses a 5-picture category passcode (Animal, Food, Vehicle, Letter, Clothing), learnfun registers a one-way SHA-256 hash of that sequence alongside your family's anonymous game progress in Cloudflare D1 so the child (forward) or parent (reverse) can sign in from iPad, iPhone, or web. No email address, account password, or child contact info is collected. Parents can also view their 16-character Family Sync Code, unlink a device, or permanently delete their cloud copy at any time in Parent Mode.</p>
 
       <h2>3. Children's privacy (COPPA &amp; Apple Kids Category)</h2>
       <ul>

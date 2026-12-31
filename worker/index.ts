@@ -10,17 +10,15 @@ import {
   stripSyncSecretsForCloud,
 } from "../src/engine/merge";
 import {
-  PASSWORD_LENGTH,
-  PASSWORD_PICTURES,
-  isPalindromicSequence,
+  isValidLoginSequence,
+  isValidStoredProfileSequence,
 } from "../src/engine/pictureAuth";
 import type { FamilySpace } from "../src/types/models";
 
 const MAX_BODY_BYTES = 2_000_000;
 const PASSCODE_DOMAIN_PEPPER = "learnfun-global-passcode-v1";
-const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
-const RATE_LIMIT_MAX_FAILS = 20;
-const VALID_PICTURE_IDS = new Set<string>(PASSWORD_PICTURES.map((p) => p.id));
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const RATE_LIMIT_MAX_FAILS = 10;
 
 interface FamilySpaceRow {
   sync_id: string;
@@ -96,26 +94,22 @@ async function sha256Hex(input: string): Promise<string> {
     .join("");
 }
 
-function validatePictureSequenceInput(raw: unknown):
-  | { ok: true; sequence: string[] }
-  | { ok: false; error: string } {
-  if (!Array.isArray(raw) || raw.length !== PASSWORD_LENGTH) {
-    return { ok: false, error: `Picture key must have ${PASSWORD_LENGTH} pictures.` };
+function validatePictureSequenceInput(
+  raw: unknown,
+  mode: "register" | "login" = "register"
+): { ok: true; sequence: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw) || !raw.every((item): item is string => typeof item === "string")) {
+    return { ok: false, error: "Picture key format is invalid." };
   }
-  const sequence: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== "string" || !VALID_PICTURE_IDS.has(item)) {
-      return { ok: false, error: "Picture key contains an unknown picture." };
-    }
-    sequence.push(item);
-  }
-  if (isPalindromicSequence(sequence)) {
+  const valid =
+    mode === "login" ? isValidLoginSequence(raw) : isValidStoredProfileSequence(raw);
+  if (!valid) {
     return {
       ok: false,
-      error: "Picture key cannot read the same forwards and backwards.",
+      error: "Picture key must be a valid 5-step category key (or legacy 4-picture key).",
     };
   }
-  return { ok: true, sequence };
+  return { ok: true, sequence: raw };
 }
 
 async function hashGlobalPasscodePair(sequence: string[]): Promise<{
@@ -422,7 +416,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
             {
               ok: false,
               reason: "taken",
-              error: "Another player already picked those 4 pictures. Swap one picture to make it yours.",
+              error: "Another player already picked those pictures. Swap one picture to make it yours.",
             },
             409
           );
@@ -469,7 +463,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
               {
                 ok: false,
                 reason: "taken",
-                error: "Another player already picked those 4 pictures. Swap one picture to make it yours.",
+                error: "Another player already picked those pictures. Swap one picture to make it yours.",
               },
               409
             );
@@ -513,7 +507,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         {
           ok: false,
           reason: "taken",
-          error: "Another player already picked those 4 pictures. Swap one picture to make it yours.",
+          error: "Another player already picked those pictures. Swap one picture to make it yours.",
         },
         409
       );
@@ -561,7 +555,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
           {
             ok: false,
             reason: "taken",
-            error: "Another player already picked those 4 pictures. Swap one picture to make it yours.",
+            error: "Another player already picked those pictures. Swap one picture to make it yours.",
           },
           409
         );
@@ -612,7 +606,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
     const body = await readBoundedJson(request);
     if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
 
-    const seqCheck = validatePictureSequenceInput(body.data.sequence);
+    const seqCheck = validatePictureSequenceInput(body.data.sequence, "login");
     if (!seqCheck.ok) {
       await recordFailedLogin(env, ipHash, now);
       return jsonResponse(request, { ok: false, reason: "not_found", error: "Try again." }, 404);
@@ -632,7 +626,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       await recordFailedLogin(env, ipHash, now);
       return jsonResponse(
         request,
-        { ok: false, reason: "not_found", error: "No player found with those 4 pictures." },
+        { ok: false, reason: "not_found", error: "No player found with those pictures." },
         404
       );
     }
@@ -652,7 +646,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       await recordFailedLogin(env, ipHash, now);
       return jsonResponse(
         request,
-        { ok: false, reason: "not_found", error: "No player found with those 4 pictures." },
+        { ok: false, reason: "not_found", error: "No player found with those pictures." },
         404
       );
     }
@@ -671,7 +665,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       await recordFailedLogin(env, ipHash, now);
       return jsonResponse(
         request,
-        { ok: false, reason: "not_found", error: "No player found with those 4 pictures." },
+        { ok: false, reason: "not_found", error: "No player found with those pictures." },
         404
       );
     }
