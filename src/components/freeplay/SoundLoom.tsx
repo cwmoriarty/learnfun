@@ -11,7 +11,20 @@ const NOTES = [
   { label: 'C5', hz: 523.25, color: 'var(--piece-purple)' },
 ];
 
+const INSTRUMENTS: Array<{ id: LoomTimbre; label: string }> = [
+  { id: 'marimba', label: 'Marimba' },
+  { id: 'kalimba', label: 'Kalimba' },
+  { id: 'bells', label: 'Bells' },
+  { id: 'musicbox', label: 'Music Box' },
+  { id: 'harp', label: 'Harp' },
+  { id: 'flute', label: 'Flute' },
+  { id: 'synth', label: 'Synth' },
+  { id: 'steeldrum', label: 'Steel Drum' },
+  { id: 'sk1', label: 'SK-1 Voice' },
+];
+
 const COLS = 8;
+const MAX_RECORD_MS = 1400;
 
 function emptyGrid(): boolean[][] {
   return Array.from({ length: NOTES.length }, () => Array(COLS).fill(false));
@@ -58,10 +71,9 @@ const MELODIES = {
 };
 
 /**
- * Calm pentatonic Sound Loom (inspired by Pok Pok's music toy & Montessori bells).
- * - Zero audio side effects inside React state updaters (StrictMode-safe)
- * - Stable interval timing (toggling beads never stutters tempo)
- * - Plays beat 1 immediately on Play, offers 3 calm tunes and 3 acoustic timbres
+ * Calm pentatonic Music Loom with 8 acoustic/synth sound generators
+ * plus a Casio SK-1 Voice Sampler mode where kids can record their own voice
+ * for each note row (with automatic SK-1 pitch-shifting across unrecorded rows).
  */
 export function SoundLoom() {
   const [grid, setGrid] = useState<boolean[][]>(() => MELODIES.woodland.map((r) => [...r]));
@@ -70,26 +82,78 @@ export function SoundLoom() {
   const [tempoMs, setTempoMs] = useState(440);
   const [timbre, setTimbre] = useState<LoomTimbre>('marimba');
 
+  // SK-1 voice sampler state (stored strictly in local memory, never uploaded)
+  const [samples, setSamples] = useState<Array<AudioBuffer | null>>(() =>
+    Array(NOTES.length).fill(null)
+  );
+  const [recordingRow, setRecordingRow] = useState<number | null>(null);
+  const [micError, setMicError] = useState('');
+
   const gridRef = useRef(grid);
   const timbreRef = useRef(timbre);
+  const samplesRef = useRef(samples);
   const stepRef = useRef(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recTimerRef = useRef<number | null>(null);
 
   gridRef.current = grid;
   timbreRef.current = timbre;
+  samplesRef.current = samples;
+
+  const stopRecording = () => {
+    if (recTimerRef.current !== null) {
+      window.clearTimeout(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // Ignore stop race
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopRecording();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+  }, []);
+
+  const playNoteAtRow = (r: number, overrideTimbre?: LoomTimbre) => {
+    const activeTimbre = overrideTimbre ?? timbreRef.current;
+    if (activeTimbre === 'sk1') {
+      const curSamples = samplesRef.current;
+      const own = curSamples[r];
+      if (own) {
+        soundEngine.playSampleBuffer(own, 1.0);
+        return;
+      }
+      // Classic Casio SK-1 magic: pitch-shift the nearest recorded voice sample across unrecorded rows!
+      const baseIdx = curSamples.findIndex((b) => b !== null);
+      if (baseIdx !== -1 && curSamples[baseIdx]) {
+        const rate = NOTES[r].hz / NOTES[baseIdx].hz;
+        soundEngine.playSampleBuffer(curSamples[baseIdx]!, rate);
+        return;
+      }
+    }
+    soundEngine.playLoomNote(NOTES[r].hz, activeTimbre);
+  };
 
   const playColumn = (col: number) => {
     const curGrid = gridRef.current;
-    const curTimbre = timbreRef.current;
-    NOTES.forEach((n, r) => {
+    NOTES.forEach((_, r) => {
       if (curGrid[r][col]) {
-        soundEngine.playLoomNote(n.hz, curTimbre);
+        playNoteAtRow(r);
       }
     });
   };
 
   useEffect(() => {
     if (!playing) return;
-    // Play beat 1 right away so Play feels immediate and never skips column 0
     stepRef.current = 0;
     setStep(0);
     playColumn(0);
@@ -106,7 +170,7 @@ export function SoundLoom() {
   const toggleCell = (r: number, c: number) => {
     const willActivate = !grid[r][c];
     if (willActivate) {
-      soundEngine.playLoomNote(NOTES[r].hz, timbre);
+      playNoteAtRow(r);
     } else {
       soundEngine.playTap();
     }
@@ -117,52 +181,101 @@ export function SoundLoom() {
     });
   };
 
+  const handleRecordRow = async (rowIdx: number) => {
+    setMicError('');
+
+    // Tapping the currently recording row stops recording early
+    if (recordingRow === rowIdx) {
+      stopRecording();
+      return;
+    }
+
+    // Stop any other active recording
+    if (recordingRow !== null) {
+      stopRecording();
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicError('Microphone recording is not available in this browser.');
+      return;
+    }
+
+    try {
+      const stream =
+        streamRef.current && streamRef.current.active
+          ? streamRef.current
+          : await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+
+      const chunks: Blob[] = [];
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        setRecordingRow((cur) => (cur === rowIdx ? null : cur));
+        if (chunks.length === 0) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        const decoded = await soundEngine.decodeSampleBlob(blob);
+        if (decoded) {
+          setSamples((prev) => {
+            const next = [...prev];
+            next[rowIdx] = decoded;
+            return next;
+          });
+          soundEngine.playSampleBuffer(decoded, 1.0);
+        } else {
+          setMicError('Could not read that recording. Try again.');
+        }
+      };
+
+      setPlaying(false);
+      setRecordingRow(rowIdx);
+      recorder.start();
+
+      recTimerRef.current = window.setTimeout(() => {
+        recTimerRef.current = null;
+        stopRecording();
+      }, MAX_RECORD_MS);
+    } catch {
+      setRecordingRow(null);
+      setMicError('Allow microphone access to record your voice for SK-1 mode.');
+    }
+  };
+
+  const recordedCount = samples.filter(Boolean).length;
+  const isSk1 = timbre === 'sk1';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 'var(--space-2)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)', width: '100%' }}>
+      {/* Transport + Tunes + Pace */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 'var(--space-2)' }}>
         <button
           type="button"
           className="btn-primary"
+          style={{ minHeight: 42, paddingInline: 18 }}
           onClick={() => setPlaying((p) => !p)}
         >
           <UiIcon name={playing ? 'pause' : 'play'} />
           <span>{playing ? 'Pause' : 'Play'}</span>
         </button>
 
-        <div className="segmented" role="group" aria-label="Sound instrument">
-          {(
-            [
-              ['marimba', 'Marimba'],
-              ['kalimba', 'Kalimba'],
-              ['bells', 'Bells'],
-            ] as [LoomTimbre, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={timbre === id}
-              onClick={() => {
-                setTimbre(id);
-                soundEngine.playLoomNote(659.25, id);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
         <button
           type="button"
+          className="btn-soft"
+          style={{ minHeight: 42, paddingInline: 14, fontSize: '0.9rem' }}
           onClick={() => setTempoMs((t) => (t === 440 ? 600 : 440))}
         >
           Pace: {tempoMs === 440 ? 'Gentle' : 'Slow'}
         </button>
-      </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 'var(--space-2)' }}>
         <button
           type="button"
           className="btn-quiet"
+          style={{ minHeight: 40, paddingInline: 12, fontSize: '0.88rem' }}
           onClick={() => setGrid(MELODIES.woodland.map((r) => [...r]))}
         >
           Woodland
@@ -170,6 +283,7 @@ export function SoundLoom() {
         <button
           type="button"
           className="btn-quiet"
+          style={{ minHeight: 40, paddingInline: 12, fontSize: '0.88rem' }}
           onClick={() => setGrid(MELODIES.raindrops.map((r) => [...r]))}
         >
           Raindrops
@@ -177,6 +291,7 @@ export function SoundLoom() {
         <button
           type="button"
           className="btn-quiet"
+          style={{ minHeight: 40, paddingInline: 12, fontSize: '0.88rem' }}
           onClick={() => setGrid(MELODIES.lullaby.map((r) => [...r]))}
         >
           Lullaby
@@ -184,6 +299,7 @@ export function SoundLoom() {
         <button
           type="button"
           className="btn-quiet"
+          style={{ minHeight: 40, paddingInline: 12, fontSize: '0.88rem' }}
           onClick={() => {
             setPlaying(false);
             setGrid(emptyGrid());
@@ -193,74 +309,183 @@ export function SoundLoom() {
         </button>
       </div>
 
+      {/* 8 Sound Generators + Casio SK-1 Voice Sampler */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: 6,
+          maxWidth: 820,
+        }}
+        role="group"
+        aria-label="Sound instrument"
+      >
+        {INSTRUMENTS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={timbre === id}
+            className={timbre === id ? 'btn-primary' : 'btn-soft'}
+            style={{ minHeight: 38, paddingInline: 12, fontSize: '0.88rem' }}
+            onClick={() => {
+              setTimbre(id);
+              setMicError('');
+              playNoteAtRow(3, id);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* SK-1 Sampler Status Strip */}
+      {isSk1 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: 'var(--space-2)',
+            fontSize: '0.88rem',
+            color: micError ? 'var(--warn)' : 'var(--ink-secondary)',
+          }}
+          role="status"
+          aria-live="polite"
+        >
+          <span>
+            {micError
+              ? micError
+              : recordingRow !== null
+                ? `Recording ${NOTES[recordingRow].label}… say a sound!`
+                : recordedCount > 0
+                  ? `${recordedCount} of ${NOTES.length} voice notes recorded. Tap Rec on any row to add more.`
+                  : 'Tap Rec on any note row to record your voice (1.4s).'}
+          </span>
+          {recordedCount > 0 && (
+            <button
+              type="button"
+              className="btn-quiet"
+              style={{ minHeight: 32, paddingInline: 10, fontSize: '0.82rem' }}
+              onClick={() => {
+                soundEngine.playTap();
+                setSamples(Array(NOTES.length).fill(null));
+              }}
+            >
+              Clear voices
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Loom Sequencer Grid */}
       <div
         className="tray"
         style={{
           width: '100%',
-          maxWidth: 680,
+          maxWidth: 740,
           display: 'flex',
           flexDirection: 'column',
           gap: 'var(--space-2)',
+          padding: 'var(--space-3) var(--space-4)',
           overflowX: 'auto',
         }}
         role="grid"
         aria-label="Pentatonic music loom"
       >
-        {NOTES.map((note, r) => (
-          <div
-            key={note.label}
-            role="row"
-            style={{
-              position: 'relative',
-              display: 'grid',
-              gridTemplateColumns: `44px repeat(${COLS}, minmax(48px, 1fr))`,
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-            }}
-          >
+        {NOTES.map((note, r) => {
+          const hasSample = samples[r] !== null;
+          const isRec = recordingRow === r;
+          return (
             <div
-              aria-hidden="true"
+              key={note.label}
+              role="row"
               style={{
-                position: 'absolute',
-                left: 48,
-                right: 8,
-                height: 2,
-                background: 'var(--border-strong)',
-                zIndex: 0,
+                position: 'relative',
+                display: 'grid',
+                gridTemplateColumns: `${isSk1 ? '106px' : '44px'} repeat(${COLS}, minmax(44px, 1fr))`,
+                alignItems: 'center',
+                gap: 'var(--space-2)',
               }}
-            />
-            <span role="rowheader" className="mono" style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
-              {note.label}
-            </span>
-            {Array.from({ length: COLS }).map((_, c) => {
-              const active = grid[r][c];
-              const isCurrentCol = playing && step === c;
-              return (
-                <div key={c} role="gridcell" style={{ display: 'flex', justifyContent: 'center' }}>
+            >
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: isSk1 ? 112 : 48,
+                  right: 8,
+                  height: 2,
+                  background: 'var(--border-strong)',
+                  zIndex: 0,
+                }}
+              />
+              <div role="rowheader" style={{ display: 'flex', alignItems: 'center', gap: 6, zIndex: 1 }}>
+                <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink-secondary)', minWidth: 24 }}>
+                  {note.label}
+                </span>
+                {isSk1 && (
                   <button
                     type="button"
-                    className={isCurrentCol && active ? 'loom-bead-ring' : undefined}
-                    onClick={() => toggleCell(r, c)}
-                    aria-label={`${note.label} beat ${c + 1} ${active ? 'on' : 'off'}`}
-                    aria-pressed={active}
+                    aria-label={isRec ? `Stop recording ${note.label}` : `Record voice for ${note.label}`}
+                    aria-pressed={isRec}
+                    className={isRec ? 'btn-danger' : hasSample ? 'btn-primary' : 'btn-soft'}
                     style={{
-                      position: 'relative',
-                      zIndex: 1,
-                      width: 48,
-                      height: 48,
-                      borderRadius: '50%',
-                      padding: 0,
-                      background: active ? note.color : 'var(--surface-raised)',
-                      borderWidth: isCurrentCol ? 3 : 2,
-                      borderColor: isCurrentCol ? 'var(--accent)' : active ? 'var(--ink)' : 'var(--border-strong)',
-                      transform: isCurrentCol && active ? 'scale(1.12)' : undefined,
+                      minHeight: 34,
+                      minWidth: 66,
+                      paddingInline: 10,
+                      fontSize: '0.78rem',
+                      gap: 4,
                     }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                    onClick={() => void handleRecordRow(r)}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: isRec ? '#ffffff' : hasSample ? '#fff8ec' : '#df5d52',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{isRec ? 'Stop' : hasSample ? 'Redo' : 'Rec'}</span>
+                  </button>
+                )}
+              </div>
+
+              {Array.from({ length: COLS }).map((_, c) => {
+                const active = grid[r][c];
+                const isCurrentCol = playing && step === c;
+                return (
+                  <div key={c} role="gridcell" style={{ display: 'flex', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      className={isCurrentCol && active ? 'loom-bead-ring' : undefined}
+                      onClick={() => toggleCell(r, c)}
+                      aria-label={`${note.label} beat ${c + 1} ${active ? 'on' : 'off'}`}
+                      aria-pressed={active}
+                      style={{
+                        position: 'relative',
+                        zIndex: 1,
+                        width: 44,
+                        height: 44,
+                        minHeight: 44,
+                        minWidth: 44,
+                        borderRadius: '50%',
+                        padding: 0,
+                        background: active ? note.color : 'var(--surface-raised)',
+                        borderWidth: isCurrentCol ? 3 : 2,
+                        borderColor: isCurrentCol ? 'var(--accent)' : active ? 'var(--ink)' : 'var(--border-strong)',
+                        transform: isCurrentCol && active ? 'scale(1.12)' : undefined,
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

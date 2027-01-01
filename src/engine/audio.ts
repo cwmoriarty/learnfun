@@ -1,6 +1,15 @@
 import type { ThemeId } from '../types/models';
 
-export type LoomTimbre = 'marimba' | 'kalimba' | 'bells';
+export type LoomTimbre =
+  | 'marimba'
+  | 'kalimba'
+  | 'bells'
+  | 'musicbox'
+  | 'harp'
+  | 'flute'
+  | 'synth'
+  | 'steeldrum'
+  | 'sk1';
 
 declare global {
   interface Window {
@@ -201,17 +210,250 @@ class SoundEngine {
     bar.stop(now + 0.05);
   }
 
-  /** Plays a gentle pitched acoustic note for the Music Loom & Marble Chimes */
+  /** Decodes a recorded audio blob into a trimmed AudioBuffer for SK-1 sampler mode */
+  async decodeSampleBlob(blob: Blob): Promise<AudioBuffer | null> {
+    const ctx = this.getContext();
+    if (!ctx) return null;
+    try {
+      const arrayBuf = await blob.arrayBuffer();
+      const raw = await ctx.decodeAudioData(arrayBuf.slice(0));
+      // Trim leading silence so SK-1 hits land tightly on the beat
+      const chan = raw.getChannelData(0);
+      const threshold = 0.018;
+      let startIdx = 0;
+      while (startIdx < chan.length - 1 && Math.abs(chan[startIdx]) < threshold) {
+        startIdx++;
+      }
+      // Keep a tiny 8ms pre-roll if possible
+      startIdx = Math.max(0, startIdx - Math.floor(raw.sampleRate * 0.008));
+      const maxLen = Math.min(chan.length - startIdx, Math.floor(raw.sampleRate * 1.4));
+      if (maxLen <= 128) return raw;
+
+      const trimmed = ctx.createBuffer(raw.numberOfChannels, maxLen, raw.sampleRate);
+      for (let ch = 0; ch < raw.numberOfChannels; ch++) {
+        const src = raw.getChannelData(ch);
+        const dst = trimmed.getChannelData(ch);
+        for (let i = 0; i < maxLen; i++) {
+          dst[i] = src[startIdx + i];
+        }
+      }
+      return trimmed;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Plays an SK-1 recorded AudioBuffer with optional Casio SK-1 pitch-shift rate */
+  playSampleBuffer(buffer: AudioBuffer, playbackRate = 1.0, gainPeak = 0.85) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.setValueAtTime(Math.max(0.35, Math.min(2.6, playbackRate)), now);
+
+    const gain = ctx.createGain();
+    const playDur = Math.min(1.3, buffer.duration / Math.max(0.35, playbackRate));
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008);
+    gain.gain.setValueAtTime(gainPeak, now + Math.max(0.02, playDur - 0.04));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + playDur + 0.02);
+
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + playDur + 0.04);
+  }
+
+  /** 1. Music Box — crisp sparkling steel comb tines */
+  private playMusicBox(freq: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const partials: Array<[number, number, number]> = [
+      [1.0, 0.055, 0.78],
+      [2.0, 0.032, 0.52],
+      [3.01, 0.016, 0.28],
+      [6.02, 0.008, 0.09],
+    ];
+    for (const [ratio, peak, dur] of partials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * ratio, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+  }
+
+  /** 2. Pluck Harp — warm nylon string with low-pass pluck envelope */
+  private playHarp(freq: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(8000, freq * 4.5), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.3), now + 0.52);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.64);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.68);
+  }
+
+  /** 3. Wooden Flute — soft breathy attack with gentle vibrato */
+  private playFlute(freq: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.44;
+
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.2, now);
+    lfoGain.gain.setValueAtTime(freq * 0.008, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.068, now + 0.048);
+    gain.gain.setValueAtTime(0.06, now + dur * 0.62);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.03);
+    lfo.stop(now + dur + 0.03);
+
+    // Subtle breath harmonic (2nd partial)
+    const air = ctx.createOscillator();
+    const airGain = ctx.createGain();
+    air.type = 'triangle';
+    air.frequency.setValueAtTime(freq * 2, now);
+    airGain.gain.setValueAtTime(0.0001, now);
+    airGain.gain.linearRampToValueAtTime(0.012, now + 0.04);
+    airGain.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.85);
+    air.connect(airGain);
+    airGain.connect(ctx.destination);
+    air.start(now);
+    air.stop(now + dur);
+  }
+
+  /** 4. Warm Retro Synth — cozy detuned dual-oscillator analog pad */
+  private playWarmSynth(freq: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.42;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(5500, freq * 3.8), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(450, freq * 1.4), now + dur);
+    filter.Q.setValueAtTime(2.2, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    for (const detune of [-7, 7]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.detune.setValueAtTime(detune, now);
+      osc.connect(filter);
+      osc.start(now);
+      osc.stop(now + dur + 0.03);
+    }
+
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+  }
+
+  /** 5. Steel Drum — sunny Caribbean steelpan with playful pitch shimmer */
+  private playSteelDrum(freq: number) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const partials: Array<[number, number, number]> = [
+      [1.0, 0.068, 0.42],
+      [2.0, 0.038, 0.3],
+      [2.98, 0.018, 0.16],
+    ];
+    for (const [ratio, peak, dur] of partials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * ratio * 0.985, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * ratio, now + 0.025);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+  }
+
+  /** Plays a gentle pitched acoustic or synth note for the Music Loom & Marble Chimes */
   playLoomNote(freq: number, timbre: LoomTimbre = 'marimba') {
-    if (timbre === 'bells') {
-      this.playChing(freq, 0.56, 0.062);
-      return;
+    switch (timbre) {
+      case 'bells':
+        this.playChing(freq, 0.56, 0.062);
+        return;
+      case 'kalimba':
+        this.playChing(freq, 0.36, 0.055);
+        return;
+      case 'musicbox':
+        this.playMusicBox(freq);
+        return;
+      case 'harp':
+        this.playHarp(freq);
+        return;
+      case 'flute':
+        this.playFlute(freq);
+        return;
+      case 'synth':
+        this.playWarmSynth(freq);
+        return;
+      case 'steeldrum':
+        this.playSteelDrum(freq);
+        return;
+      case 'sk1':
+        // Retro lo-fi fallback when no voice sample has been recorded yet
+        this.playWarmSynth(freq);
+        return;
+      case 'marimba':
+      default:
+        this.playWoodPluck(freq, 0.26, 0.075);
     }
-    if (timbre === 'kalimba') {
-      this.playChing(freq, 0.36, 0.055);
-      return;
-    }
-    this.playWoodPluck(freq, 0.26, 0.075);
   }
 
   /** Tactile soft wooden tap + tiny glass-chime glint */
