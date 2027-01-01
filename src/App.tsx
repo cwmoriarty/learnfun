@@ -166,6 +166,30 @@ export function App() {
     soundEngine.configure({ enabled: soundEnabled, voiceEnabled: voiceNarration, theme: activeTheme });
   }, [activeTheme, reducedMotion, sunsetWarming, soundEnabled, voiceNarration]);
 
+  // Prevent accidental right-click context menus and image dragging on kid-facing screens
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      return Boolean(target.closest('input, textarea, [contenteditable="true"]'));
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (view.kind !== 'parent' && !isEditable(e.target)) {
+        e.preventDefault();
+      }
+    };
+    const onDragStart = (e: DragEvent) => {
+      if (!isEditable(e.target)) {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('contextmenu', onContextMenu);
+    document.addEventListener('dragstart', onDragStart);
+    return () => {
+      document.removeEventListener('contextmenu', onContextMenu);
+      document.removeEventListener('dragstart', onDragStart);
+    };
+  }, [view.kind]);
+
   // Dynamic document title for accessibility (WCAG 2.4.2)
   useEffect(() => {
     const titles: Record<AppView['kind'], string> = {

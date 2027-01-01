@@ -24,17 +24,64 @@ declare global {
   }
 }
 
+const NOVELTY_VOICE_RE =
+  /albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|espeak|compact/i;
+const PREMIUM_VOICE_RE = /premium|enhanced|natural|neural|siri/i;
+const WARM_VOICE_RE = /ava|zoe|samantha|nicky|allison|google us english|aria|jenny|karen|moira|tessa/i;
+
+function pickBestNaturalVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  if (!voices.length) return null;
+  const english = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
+  const pool = english.length > 0 ? english : voices;
+
+  let best: SpeechSynthesisVoice | null = null;
+  let bestScore = -Infinity;
+
+  for (const voice of pool) {
+    let score = 0;
+    const name = voice.name || '';
+    if (NOVELTY_VOICE_RE.test(name)) score -= 120;
+    if (PREMIUM_VOICE_RE.test(name)) score += 90;
+    if (WARM_VOICE_RE.test(name)) score += 55;
+    if (/^en[-_]US$/i.test(voice.lang)) score += 15;
+    if (voice.localService) score += 8;
+    if (voice.default) score += 4;
+    if (score > bestScore) {
+      bestScore = score;
+      best = voice;
+    }
+  }
+  return best;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private voiceEnabled = false;
   private theme: ThemeId = 'montessori';
   private chordTimers: number[] = [];
+  private cachedVoice: SpeechSynthesisVoice | null = null;
+  private voicesBound = false;
+
+  private ensureVoiceListener() {
+    if (this.voicesBound || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    this.voicesBound = true;
+    const refresh = () => {
+      try {
+        this.cachedVoice = pickBestNaturalVoice(window.speechSynthesis.getVoices());
+      } catch {
+        // Ignore
+      }
+    };
+    refresh();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+  }
 
   configure(opts: { enabled: boolean; voiceEnabled: boolean; theme: ThemeId }) {
     this.enabled = opts.enabled;
     this.voiceEnabled = opts.voiceEnabled;
     this.theme = opts.theme;
+    this.ensureVoiceListener();
     if (!opts.enabled) {
       this.cancelScheduled();
       this.stopSpeaking();
@@ -79,142 +126,155 @@ class SoundEngine {
     }
   }
 
-  playTone(freq: number, durationSec = 0.14, gainPeak = 0.08, waveOverride?: OscillatorType) {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    const wave: OscillatorType =
-      waveOverride ??
-      (this.theme === 'bauhaus' ? 'sine' : this.theme === 'kawaii70s' ? 'triangle' : 'triangle');
-
-    osc.type = wave;
-    osc.frequency.setValueAtTime(freq, now);
-
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + durationSec + 0.02);
+  /**
+   * Public chime helper (used by Marble Chime Board & Toy Shelf).
+   * Uses the metallic bell/chime "ching!" voice rather than a raw beep.
+   */
+  playTone(freq: number, durationSec = 0.36, gainPeak = 0.065) {
+    this.playChing(freq, Math.max(0.24, durationSec), gainPeak);
   }
 
-  /** Plays a gentle pitched instrument note for the Music Loom */
-  playLoomNote(freq: number, timbre: LoomTimbre = 'marimba') {
+  /**
+   * Acoustic bell / wind-chime "ching!" synthesized with layered metallic bell partials
+   * (fundamental + 2.0× octave + 2.756× bell mode + 5.404× bright shimmer).
+   */
+  private playChing(freq: number, durationSec = 0.42, gainPeak = 0.068) {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
 
-    if (timbre === 'marimba') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.075, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.3);
-    } else if (timbre === 'kalimba') {
+    const partials: Array<[number, number, number]> = [
+      [1.0, gainPeak, durationSec],
+      [2.0, gainPeak * 0.34, durationSec * 0.72],
+      [2.756, gainPeak * 0.22, durationSec * 0.48],
+      [5.404, gainPeak * 0.09, Math.min(0.16, durationSec * 0.28)],
+    ];
+
+    for (const [ratio, peak, dur] of partials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.setValueAtTime(freq * ratio, now);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-      const over = ctx.createOscillator();
-      const overGain = ctx.createGain();
-      over.type = 'sine';
-      over.frequency.setValueAtTime(freq * 2.95, now);
-      overGain.gain.setValueAtTime(0.0001, now);
-      overGain.gain.exponentialRampToValueAtTime(0.018, now + 0.005);
-      overGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(gain);
-      over.connect(overGain);
       gain.connect(ctx.destination);
-      overGain.connect(ctx.destination);
       osc.start(now);
-      over.start(now);
-      osc.stop(now + 0.44);
-      over.stop(now + 0.14);
-    } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.065, now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
-      const harmonic = ctx.createOscillator();
-      const hGain = ctx.createGain();
-      harmonic.type = 'sine';
-      harmonic.frequency.setValueAtTime(freq * 2, now);
-      hGain.gain.setValueAtTime(0.0001, now);
-      hGain.gain.exponentialRampToValueAtTime(0.022, now + 0.012);
-      hGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
-      osc.connect(gain);
-      harmonic.connect(hGain);
-      gain.connect(ctx.destination);
-      hGain.connect(ctx.destination);
-      osc.start(now);
-      harmonic.start(now);
-      osc.stop(now + 0.6);
-      harmonic.stop(now + 0.38);
+      osc.stop(now + dur + 0.02);
     }
   }
 
+  /**
+   * Warm acoustic wooden marimba / kalimba pluck with soft wooden bar overtone
+   * (replaces harsh electronic sine/triangle beeps).
+   */
+  private playWoodPluck(freq: number, durationSec = 0.16, gainPeak = 0.07) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const fund = ctx.createOscillator();
+    const fundGain = ctx.createGain();
+    fund.type = 'sine';
+    fund.frequency.setValueAtTime(freq, now);
+    fund.frequency.exponentialRampToValueAtTime(freq * 0.992, now + durationSec);
+    fundGain.gain.setValueAtTime(0.0001, now);
+    fundGain.gain.linearRampToValueAtTime(gainPeak, now + 0.004);
+    fundGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+    fund.connect(fundGain);
+    fundGain.connect(ctx.destination);
+    fund.start(now);
+    fund.stop(now + durationSec + 0.02);
+
+    // Classic marimba 4× overtone for warm wooden click body
+    const bar = ctx.createOscillator();
+    const barGain = ctx.createGain();
+    bar.type = 'sine';
+    bar.frequency.setValueAtTime(freq * 3.98, now);
+    barGain.gain.setValueAtTime(0.0001, now);
+    barGain.gain.linearRampToValueAtTime(gainPeak * 0.24, now + 0.002);
+    barGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+    bar.connect(barGain);
+    barGain.connect(ctx.destination);
+    bar.start(now);
+    bar.stop(now + 0.05);
+  }
+
+  /** Plays a gentle pitched acoustic note for the Music Loom & Marble Chimes */
+  playLoomNote(freq: number, timbre: LoomTimbre = 'marimba') {
+    if (timbre === 'bells') {
+      this.playChing(freq, 0.56, 0.062);
+      return;
+    }
+    if (timbre === 'kalimba') {
+      this.playChing(freq, 0.36, 0.055);
+      return;
+    }
+    this.playWoodPluck(freq, 0.26, 0.075);
+  }
+
+  /** Tactile soft wooden tap + tiny glass-chime glint */
   playTap() {
     this.triggerHaptic('light');
-    if (this.theme === 'bauhaus') {
-      this.playTone(420, 0.06, 0.05, 'sine');
-    } else if (this.theme === 'kawaii70s') {
-      this.playTone(540, 0.08, 0.055, 'triangle');
+    if (this.theme === 'kawaii70s') {
+      this.playChing(987.77, 0.14, 0.042);
+    } else if (this.theme === 'bauhaus') {
+      this.playWoodPluck(523.25, 0.11, 0.058);
     } else {
-      this.playTone(310, 0.075, 0.06, 'triangle');
+      this.playWoodPluck(440, 0.12, 0.062);
     }
   }
 
+  /** Ascending sparkling wind-chime "ching!" on picture / step taps */
   playStep(index: number) {
-    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+    const pentatonic = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
     this.triggerHaptic('light');
-    this.playTone(pentatonic[index % pentatonic.length], 0.16, 0.07);
+    this.playChing(pentatonic[index % pentatonic.length], 0.34, 0.056);
   }
 
+  /** Warm celesta + sparkling brass bell "ching!" chord on solve */
   playSuccess() {
     this.triggerHaptic('success');
     const notes =
-      this.theme === 'kawaii70s' ? [523.25, 659.25, 783.99] : [440, 554.37, 659.25];
+      this.theme === 'kawaii70s'
+        ? [659.25, 783.99, 1046.5]
+        : [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, idx) => {
       const id = window.setTimeout(() => {
         this.chordTimers = this.chordTimers.filter((t) => t !== id);
-        this.playTone(f, 0.22, 0.065);
-      }, idx * 75);
+        this.playChing(f, idx === notes.length - 1 ? 0.62 : 0.32, idx === notes.length - 1 ? 0.068 : 0.048);
+      }, idx * 70);
       this.chordTimers.push(id);
     });
   }
 
-  /** Neutral, non-punitive wooden settle tone — NEVER a harsh buzzer */
+  /** Neutral, non-punitive warm wooden marimba settle — never a harsh beep or buzzer */
   playNeutralTryAgain() {
     this.triggerHaptic('soft');
-    this.playTone(230, 0.12, 0.05, 'sine');
+    this.playWoodPluck(261.63, 0.16, 0.058);
+    const id = window.setTimeout(() => {
+      this.chordTimers = this.chordTimers.filter((t) => t !== id);
+      this.playWoodPluck(220.0, 0.19, 0.048);
+    }, 85);
+    this.chordTimers.push(id);
   }
 
+  /** Soft meditative singing-bowl chime for breath pause */
   playBreathPause() {
     this.triggerHaptic('soft');
-    this.playTone(293.66, 0.35, 0.045, 'sine');
+    this.playChing(392.0, 0.52, 0.042);
   }
 
+  /** Bright ascending music-box chimes for Wonder Shelf reveal */
   playCapsuleReveal() {
     this.triggerHaptic('success');
-    const notes = [523.25, 587.33, 659.25, 783.99, 1046.5];
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
     notes.forEach((f, idx) => {
       const id = window.setTimeout(() => {
         this.chordTimers = this.chordTimers.filter((t) => t !== id);
-        this.playTone(f, 0.28, 0.06);
-      }, idx * 90);
+        this.playChing(f, idx === notes.length - 1 ? 0.72 : 0.36, 0.058);
+      }, idx * 82);
       this.chordTimers.push(id);
     });
   }
@@ -225,17 +285,27 @@ class SoundEngine {
     this.speakNow(text);
   }
 
-  /** Always speaks on explicit child tap (e.g. Listen button for pre-readers) */
+  /** Always speaks on explicit child tap (e.g. Listen button for pre-readers) using best natural voice */
   speakNow(text: string) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
     }
+    this.ensureVoiceListener();
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 0.9;
-      utter.pitch = 1.02;
-      utter.volume = 0.88;
+      const clean = text.replace(/\s*·\s*/g, ', ').trim();
+      const utter = new SpeechSynthesisUtterance(clean);
+      const voice = this.cachedVoice ?? pickBestNaturalVoice(window.speechSynthesis.getVoices());
+      if (voice) {
+        this.cachedVoice = voice;
+        utter.voice = voice;
+        utter.lang = voice.lang;
+      } else {
+        utter.lang = 'en-US';
+      }
+      utter.rate = 0.94;
+      utter.pitch = 1.0;
+      utter.volume = 0.9;
       window.speechSynthesis.speak(utter);
     } catch {
       // Speech synthesis optional

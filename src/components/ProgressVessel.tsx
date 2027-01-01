@@ -129,13 +129,18 @@ export function ProgressVessel({
           opacity="0.72"
         />
       </svg>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
-        <div style={{ fontWeight: 500, fontSize: '1.14rem' }}>Marble jar</div>
-        <div className="tabular" style={{ fontSize: '0.96rem', color: 'var(--ink-secondary)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
+        <div style={{ fontWeight: 600, fontSize: '1.02rem' }}>Marble jar</div>
+        <div className="tabular" style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
           {filledCount} of {threshold} to a new toy
         </div>
-        <div style={{ marginTop: '6px' }}>
-          <button type="button" className="btn-soft" style={{ minHeight: 48, paddingInline: 18 }} onClick={onOpenShelf}>
+        <div style={{ marginTop: '4px' }}>
+          <button
+            type="button"
+            className="btn-soft"
+            style={{ minHeight: 38, paddingInline: 14, fontSize: '0.9rem' }}
+            onClick={onOpenShelf}
+          >
             Toy shelf ({shelfCount})
           </button>
         </div>

@@ -23,7 +23,7 @@ import {
   type SyncStatusState,
 } from '../engine/cloudSync';
 import { GAME_BY_ID, GAMES } from '../games/registry';
-import { encodePasscodeNumber } from '../engine/pictureAuth';
+import { encodePasscodeNumber, getPasscodeItemLabel } from '../engine/pictureAuth';
 import { UiIcon } from './Icons';
 import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
@@ -33,9 +33,9 @@ import { ModalDialog } from './ModalDialog';
 import { CopySyncCodeControl, JoinFamilyModal } from './CloudSyncModals';
 import { soundEngine } from '../engine/audio';
 
-type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'settings';
+type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'passcodes' | 'settings';
 
-const TAB_ORDER: ParentTab[] = ['overview', 'flags', 'guessing', 'next', 'settings'];
+const TAB_ORDER: ParentTab[] = ['overview', 'flags', 'guessing', 'next', 'passcodes', 'settings'];
 
 interface ParentDashboardProps {
   family: FamilySpace;
@@ -358,6 +358,7 @@ export function ParentDashboard({
             ['flags', `2e Flags (${report.flags.length})`],
             ['guessing', 'Guessing & Pacing'],
             ['next', 'Next Steps'],
+            ['passcodes', `Passcodes (${family.profiles.length})`],
             ['settings', 'Settings'],
           ] as [ParentTab, string][]
         ).map(([id, label], idx) => (
@@ -822,7 +823,119 @@ export function ParentDashboard({
         </section>
       )}
 
-      {/* TAB 5: SETTINGS & PROFILES */}
+      {/* TAB 5: ALL PASSCODES ON THIS DEVICE */}
+      {tab === 'passcodes' && (
+        <section
+          id="panel-passcodes"
+          role="tabpanel"
+          aria-labelledby="tab-passcodes"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
+        >
+          <div className="card-raised">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+              <div>
+                <h2>All players on this device ({family.profiles.length})</h2>
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginTop: 4 }}>
+                  Every user and picture passcode created on this machine. Tap the pictures backwards (or use the number) for Parent Mode.
+                </p>
+              </div>
+              <button type="button" className="btn-soft" onClick={onAddProfile}>
+                <UiIcon name="plus" size={16} />
+                <span>Add player</span>
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+              {family.profiles.map((p) => {
+                const code = encodePasscodeNumber(p.pictureSequence);
+                const isSelected = p.id === profile.id;
+                const labels = p.pictureSequence.map((picId) => getPasscodeItemLabel(picId));
+                return (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-3) var(--space-4)',
+                      borderRadius: 'var(--radius-tile)',
+                      background: isSelected ? 'var(--accent-tint)' : 'var(--surface-subtle)',
+                      border: `1.5px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                      <AvatarCharacter id={p.avatarId} theme={p.settings.theme} size={52} />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '1.02rem' }}>
+                          {p.name}{' '}
+                          <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>· Age {p.age}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                          {p.pictureSequence.map((picId, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: 2,
+                                padding: '4px 6px',
+                                borderRadius: 8,
+                                background: 'var(--surface-raised)',
+                                border: '1px solid var(--border)',
+                              }}
+                            >
+                              <PasscodeTileArt id={picId} theme={p.settings.theme} size={34} />
+                              <span style={{ fontSize: '0.72rem', color: 'var(--ink-secondary)' }}>
+                                {labels[idx]}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                      {code && (
+                        <>
+                          <code className="passcode-number-chip tabular">{code}</code>
+                          <button
+                            type="button"
+                            className="btn-quiet"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(code);
+                              soundEngine.playTap();
+                              showNote(`Copied ${p.name}'s passcode number ${code}`, 'good');
+                            }}
+                          >
+                            <UiIcon name="copy" size={16} />
+                            <span>Copy</span>
+                          </button>
+                        </>
+                      )}
+                      {!isSelected && (
+                        <button
+                          type="button"
+                          className="btn-soft"
+                          onClick={() => {
+                            soundEngine.playTap();
+                            setSelectedId(p.id);
+                          }}
+                        >
+                          Select
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 6: SETTINGS & PROFILES */}
       {tab === 'settings' && (
         <section
           id="panel-settings"
@@ -1043,6 +1156,81 @@ export function ParentDashboard({
                 </div>
               </>
             )}
+          </div>
+
+          <div className="card-raised">
+            <h2 style={{ marginBottom: 'var(--space-2)' }}>All players on this device ({family.profiles.length})</h2>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginBottom: 'var(--space-3)' }}>
+              Every player and passcode stored on this machine.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+              {family.profiles.map((p) => {
+                const code = encodePasscodeNumber(p.pictureSequence);
+                const isSelected = p.id === profile.id;
+                return (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-3)',
+                      borderRadius: 'var(--radius-tile)',
+                      background: isSelected ? 'var(--accent-tint)' : 'var(--surface-subtle)',
+                      border: `1.5px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                      <AvatarCharacter id={p.avatarId} theme={p.settings.theme} size={46} />
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {p.name} <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>· Age {p.age}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                          {p.pictureSequence.map((picId, idx) => (
+                            <PasscodeTileArt key={idx} id={picId} theme={p.settings.theme} size={32} />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                      {code && (
+                        <>
+                          <code className="passcode-number-chip tabular">{code}</code>
+                          <button
+                            type="button"
+                            className="btn-quiet"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(code);
+                              soundEngine.playTap();
+                              showNote(`Copied ${p.name}'s passcode number ${code}`, 'good');
+                            }}
+                          >
+                            <UiIcon name="copy" size={16} />
+                            <span>Copy</span>
+                          </button>
+                        </>
+                      )}
+                      {!isSelected && (
+                        <button
+                          type="button"
+                          className="btn-soft"
+                          onClick={() => {
+                            soundEngine.playTap();
+                            setSelectedId(p.id);
+                          }}
+                        >
+                          Select
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <div className="card-raised">

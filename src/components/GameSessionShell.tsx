@@ -47,8 +47,9 @@ const GAME_COMPONENTS: Record<GameId, React.ComponentType<GameComponentProps>> =
 };
 
 function getMaxHintsForGame(gameId: GameId, difficulty: number): number {
+  // Hide Hint in fast-response / inhibitory / pure-recall tasks where hints are irrelevant
+  if (gameId === 'inhibition' || gameId === 'flanker' || gameId === 'corsi') return 0;
   if (gameId === 'cardsort' && difficulty <= 4) return 0; // Rule already shown explicitly
-  if (gameId === 'flanker' && difficulty <= 2) return 0; // Center already highlighted
   if (
     gameId === 'matrices' ||
     gameId === 'tower' ||

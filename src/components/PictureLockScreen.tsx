@@ -572,7 +572,7 @@ export function PictureLockScreen({
                         style={{ padding: 0 }}
                       >
                         {id ? (
-                          <PasscodeTileArt id={id} theme={theme} size={50} />
+                          <PasscodeTileArt id={id} theme={theme} size={40} />
                         ) : (
                           <span
                             style={{
@@ -611,9 +611,9 @@ export function PictureLockScreen({
                     aria-label={pic.label}
                   >
                     {legacyMode ? (
-                      <PictureArt id={pic.id} theme={theme} size={62} />
+                      <PictureArt id={pic.id} theme={theme} size={46} />
                     ) : (
-                      <PasscodeTileArt id={pic.id} theme={theme} size={62} />
+                      <PasscodeTileArt id={pic.id} theme={theme} size={46} />
                     )}
                     <span className="picture-tile-label">{pic.label}</span>
                   </button>
