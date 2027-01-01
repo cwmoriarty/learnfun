@@ -1,4 +1,5 @@
 import type {
+  AvatarJacketId,
   ChildProfile,
   FamilySpace,
   ThemeId,
@@ -54,6 +55,7 @@ export function verifyParentPin(
 export function createChildProfile(params: {
   name: string;
   avatarId: string;
+  jacketId?: AvatarJacketId;
   age: number;
   pictureSequence: string[];
   familySalt: string;
@@ -68,6 +70,7 @@ export function createChildProfile(params: {
     id,
     name: params.name.trim(),
     avatarId: params.avatarId,
+    jacketId: params.jacketId,
     age: Math.max(4, Math.min(10, Math.round(params.age))),
     pictureSequence: forward,
     passwordHash: hashSequence(forward, params.familySalt),
@@ -89,6 +92,7 @@ export function updateChildProfileDetails(
   updates: {
     name?: string;
     avatarId?: string;
+    jacketId?: AvatarJacketId;
     age?: number;
     pictureSequence?: string[];
   },
@@ -102,6 +106,7 @@ export function updateChildProfileDetails(
     ...profile,
     name: updates.name !== undefined ? updates.name.trim() || profile.name : profile.name,
     avatarId: updates.avatarId ?? profile.avatarId,
+    jacketId: updates.jacketId !== undefined ? updates.jacketId : profile.jacketId,
     age: nextAge,
     pictureSequence: nextSeq,
     passwordHash: hashSequence(nextSeq, familySalt),

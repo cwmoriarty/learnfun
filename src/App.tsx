@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  AvatarJacketId,
   ChildProfile,
   FamilySpace,
   FreePlayId,
@@ -238,6 +239,7 @@ export function App() {
   const handleCreateChild = async (data: {
     name: string;
     avatarId: string;
+    jacketId?: AvatarJacketId;
     age: number;
     pictureSequence: string[];
   }): Promise<{ ok: true } | { ok: false; error: string }> => {

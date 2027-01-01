@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ChildProfile, ThemeId } from '../types/models';
+import type { AvatarJacketId, ChildProfile, ThemeId } from '../types/models';
 import {
+  AVATAR_JACKET_OPTIONS,
   AVATAR_OPTIONS,
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
@@ -24,6 +25,7 @@ interface EditProfileModalProps {
   onSave: (updates: {
     name: string;
     avatarId: string;
+    jacketId: AvatarJacketId;
     age: number;
     pictureSequence?: string[];
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -41,6 +43,7 @@ export function EditProfileModal({
 }: EditProfileModalProps) {
   const [name, setName] = useState('');
   const [avatarId, setAvatarId] = useState('fox');
+  const [jacketId, setJacketId] = useState<AvatarJacketId>('none');
   const [age, setAge] = useState(6);
   const [changingKey, setChangingKey] = useState(false);
   const [sequence, setSequence] = useState<string[]>([]);
@@ -51,6 +54,7 @@ export function EditProfileModal({
     if (open && profile) {
       setName(profile.name);
       setAvatarId(profile.avatarId);
+      setJacketId(profile.jacketId ?? 'none');
       setAge(profile.age);
       setChangingKey(false);
       setSequence([]);
@@ -111,6 +115,7 @@ export function EditProfileModal({
               const res = await onSave({
                 name: name.trim(),
                 avatarId,
+                jacketId,
                 age,
                 pictureSequence: changingKey ? sequence : undefined,
               });
@@ -187,8 +192,47 @@ export function EditProfileModal({
                   setAvatarId(av.id);
                 }}
               >
-                <AvatarCharacter id={av.id} theme={theme} size={64} />
+                <AvatarCharacter id={av.id} jacketId={jacketId} theme={theme} size={60} />
                 <span className="picture-tile-label">{av.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="field-group">
+          <span style={{ fontWeight: 500 }}>Jacket</span>
+          <div
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}
+            role="group"
+            aria-label="Choose jacket"
+          >
+            {AVATAR_JACKET_OPTIONS.map((j) => (
+              <button
+                key={j.id}
+                type="button"
+                aria-pressed={jacketId === j.id}
+                className={jacketId === j.id ? 'btn-primary' : 'btn-soft'}
+                style={{ minHeight: 40, paddingInline: 12, gap: 8, fontSize: '0.88rem' }}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setJacketId(j.id);
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: '50%',
+                    background:
+                      j.id === 'stripe'
+                        ? 'repeating-linear-gradient(0deg, #4977a8 0 3px, #fff8ec 3px 6px)'
+                        : j.swatch,
+                    border: '1.5px solid rgba(42, 35, 28, 0.35)',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>{j.label}</span>
               </button>
             ))}
           </div>

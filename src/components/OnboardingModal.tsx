@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import type { ChildProfile, ThemeId } from '../types/models';
+import type { AvatarJacketId, ChildProfile, ThemeId } from '../types/models';
 import {
+  AVATAR_JACKET_OPTIONS,
   AVATAR_OPTIONS,
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
@@ -25,6 +26,7 @@ interface OnboardingModalProps {
   onCreate: (data: {
     name: string;
     avatarId: string;
+    jacketId: AvatarJacketId;
     age: number;
     pictureSequence: string[];
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -42,6 +44,7 @@ export function OnboardingModal({
   const [step, setStep] = useState<'details' | 'password'>('details');
   const [name, setName] = useState('');
   const [avatarId, setAvatarId] = useState<string>('raccoon');
+  const [jacketId, setJacketId] = useState<AvatarJacketId>('red');
   const [age, setAge] = useState<number>(6);
   const [sequence, setSequence] = useState<string[]>([]);
   const [hint, setHint] = useState('');
@@ -59,6 +62,7 @@ export function OnboardingModal({
     setStep('details');
     setName('');
     setAvatarId('raccoon');
+    setJacketId('red');
     setAge(6);
     setSequence([]);
     setHint('');
@@ -103,6 +107,7 @@ export function OnboardingModal({
     const result = await onCreate({
       name: name.trim(),
       avatarId,
+      jacketId,
       age,
       pictureSequence: sequence,
     });
@@ -186,7 +191,7 @@ export function OnboardingModal({
       }
     >
       {step === 'details' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {isKawaii && (
             <KawaiiGuideBubble
               theme={theme}
@@ -196,45 +201,47 @@ export function OnboardingModal({
               compact
               message={
                 name.trim()
-                  ? `Hi ${name.trim()}! Pick your age and favorite character.`
-                  : 'What is your name? Pick an age and a character too!'
+                  ? `Hi ${name.trim()}! Pick your age, character, and jacket.`
+                  : 'What is your name? Pick an age, a character, and a jacket!'
               }
             />
           )}
-          <div className="field-group">
-            <label htmlFor="child-name-input" style={{ fontWeight: 500 }}>
-              Name or nickname
-            </label>
-            <input
-              id="child-name-input"
-              type="text"
-              maxLength={32}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Milo"
-              data-autofocus=""
-              autoFocus
-            />
-          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--space-3)', alignItems: 'end' }}>
+            <div className="field-group">
+              <label htmlFor="child-name-input" style={{ fontWeight: 500 }}>
+                Name or nickname
+              </label>
+              <input
+                id="child-name-input"
+                type="text"
+                maxLength={32}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Milo"
+                data-autofocus=""
+                autoFocus
+              />
+            </div>
 
-          <div className="field-group">
-            <span style={{ fontWeight: 500 }}>Age</span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }} role="group" aria-label="Age">
-              {[4, 5, 6, 7, 8, 9, 10].map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  aria-pressed={age === a}
-                  className={age === a ? 'btn-primary' : ''}
-                  style={{ minInlineSize: 56, minBlockSize: 52, fontSize: '1.08rem', fontWeight: 500 }}
-                  onClick={() => {
-                    soundEngine.playTap();
-                    setAge(a);
-                  }}
-                >
-                  {a}
-                </button>
-              ))}
+            <div className="field-group">
+              <span style={{ fontWeight: 500 }}>Age</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Age">
+                {[4, 5, 6, 7, 8, 9, 10].map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    aria-pressed={age === a}
+                    className={age === a ? 'btn-primary' : ''}
+                    style={{ minInlineSize: 40, minBlockSize: 42, paddingInline: 8, fontSize: '0.96rem', fontWeight: 500 }}
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setAge(a);
+                    }}
+                  >
+                    {a}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -243,8 +250,8 @@ export function OnboardingModal({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                gap: 'var(--space-2)',
+                gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                gap: 6,
               }}
               role="group"
               aria-label="Choose avatar"
@@ -255,13 +262,53 @@ export function OnboardingModal({
                   type="button"
                   aria-pressed={avatarId === av.id}
                   className={avatarId === av.id ? 'picture-tile selected' : 'picture-tile'}
+                  style={{ minBlockSize: 74, padding: '4px 2px', gap: 2 }}
                   onClick={() => {
                     soundEngine.playTap();
                     setAvatarId(av.id);
                   }}
                 >
-                  <AvatarCharacter id={av.id} theme={theme} size={68} />
-                  <span className="picture-tile-label">{av.label}</span>
+                  <AvatarCharacter id={av.id} jacketId={jacketId} theme={theme} size={50} />
+                  <span className="picture-tile-label" style={{ fontSize: '0.76rem' }}>{av.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field-group">
+            <span style={{ fontWeight: 500 }}>Jacket</span>
+            <div
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+              role="group"
+              aria-label="Choose jacket"
+            >
+              {AVATAR_JACKET_OPTIONS.map((j) => (
+                <button
+                  key={j.id}
+                  type="button"
+                  aria-pressed={jacketId === j.id}
+                  className={jacketId === j.id ? 'btn-primary' : 'btn-soft'}
+                  style={{ minHeight: 36, paddingInline: 10, gap: 6, fontSize: '0.84rem' }}
+                  onClick={() => {
+                    soundEngine.playTap();
+                    setJacketId(j.id);
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: '50%',
+                      background:
+                        j.id === 'stripe'
+                          ? 'repeating-linear-gradient(0deg, #4977a8 0 3px, #fff8ec 3px 6px)'
+                          : j.swatch,
+                      border: '1.5px solid rgba(42, 35, 28, 0.35)',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{j.label}</span>
                 </button>
               ))}
             </div>

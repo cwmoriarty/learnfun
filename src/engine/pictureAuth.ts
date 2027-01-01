@@ -186,6 +186,17 @@ export const AVATAR_OPTIONS = [
   { id: 'red_panda', label: 'Red Panda' },
 ] as const;
 
+export const AVATAR_JACKET_OPTIONS = [
+  { id: 'none', label: 'None', swatch: '#efe9dd' },
+  { id: 'red', label: 'Berry Red', swatch: '#df5d52' },
+  { id: 'blue', label: 'Sky Denim', swatch: '#5a98c8' },
+  { id: 'yellow', label: 'Raincoat', swatch: '#f2c14e' },
+  { id: 'green', label: 'Forest', swatch: '#4a9b6f' },
+  { id: 'purple', label: 'Plum', swatch: '#8b6ab0' },
+  { id: 'pink', label: 'Peach', swatch: '#eb8fa0' },
+  { id: 'stripe', label: 'Striped', swatch: '#4977a8' },
+] as const;
+
 export const PASSWORD_LENGTH = 5;
 export const LEGACY_PASSWORD_LENGTH = 4;
 

@@ -1,5 +1,15 @@
 export type ThemeId = 'montessori' | 'bauhaus' | 'kawaii70s';
 
+export type AvatarJacketId =
+  | 'none'
+  | 'red'
+  | 'blue'
+  | 'yellow'
+  | 'green'
+  | 'purple'
+  | 'pink'
+  | 'stripe';
+
 export type CognitiveDomain =
   | 'fluid_reasoning'
   | 'executive_planning'
@@ -79,6 +89,7 @@ export interface ChildProfile {
   id: string;
   name: string;
   avatarId: string;
+  jacketId?: AvatarJacketId;
   age: number; // 4..10
   /** Picture IDs stored locally in Family Space so parent can inspect/reset if needed */
   pictureSequence: string[];

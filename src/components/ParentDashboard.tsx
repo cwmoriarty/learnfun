@@ -302,7 +302,12 @@ export function ParentDashboard({
       {/* Header + Profile Switcher */}
       <div className="stage-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-          <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={68} />
+          <AvatarCharacter
+            id={profile.avatarId}
+            jacketId={profile.jacketId}
+            theme={profile.settings.theme}
+            size={68}
+          />
           <div>
             <h1>Parent Mode · {profile.name}</h1>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
@@ -865,7 +870,12 @@ export function ParentDashboard({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                      <AvatarCharacter id={p.avatarId} theme={p.settings.theme} size={52} />
+                      <AvatarCharacter
+                        id={p.avatarId}
+                        jacketId={p.jacketId}
+                        theme={p.settings.theme}
+                        size={52}
+                      />
                       <div>
                         <div style={{ fontWeight: 600, fontSize: '1.02rem' }}>
                           {p.name}{' '}
@@ -1183,7 +1193,12 @@ export function ParentDashboard({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                      <AvatarCharacter id={p.avatarId} theme={p.settings.theme} size={46} />
+                      <AvatarCharacter
+                        id={p.avatarId}
+                        jacketId={p.jacketId}
+                        theme={p.settings.theme}
+                        size={46}
+                      />
                       <div>
                         <div style={{ fontWeight: 600 }}>
                           {p.name} <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>· Age {p.age}</span>

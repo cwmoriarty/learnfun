@@ -43,7 +43,12 @@ export function PlayroomHome({
                 flexShrink: 0,
               }}
             >
-              <AvatarCharacter id={profile.avatarId} theme={profile.settings.theme} size={62} />
+              <AvatarCharacter
+                id={profile.avatarId}
+                jacketId={profile.jacketId}
+                theme={profile.settings.theme}
+                size={62}
+              />
             </div>
             <div>
               <h1 style={{ fontSize: 'clamp(1.35rem, 2.2vw, 1.75rem)' }}>Hi, {profile.name}</h1>

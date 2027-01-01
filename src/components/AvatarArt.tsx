@@ -1,4 +1,17 @@
-import type { ThemeId } from '../types/models';
+import type { AvatarJacketId, ThemeId } from '../types/models';
+
+const JACKET_PALETTES: Record<
+  Exclude<AvatarJacketId, 'none'>,
+  { body: string; trim: string; accent: string; lapel: string; striped?: boolean }
+> = {
+  red: { body: '#df5d52', trim: '#b74238', accent: '#f6d167', lapel: '#fff8ec' },
+  blue: { body: '#5a98c8', trim: '#3f76a1', accent: '#f5c754', lapel: '#fff8ec' },
+  yellow: { body: '#f2c14e', trim: '#d59f2c', accent: '#6b4c3b', lapel: '#ffe89e' },
+  green: { body: '#4a9b6f', trim: '#2e6f4c', accent: '#fff8ec', lapel: '#fff8ec' },
+  purple: { body: '#8b6ab0', trim: '#66488a', accent: '#f6d167', lapel: '#e6daf5' },
+  pink: { body: '#eb8fa0', trim: '#cc687b', accent: '#fff8ec', lapel: '#fff4f6' },
+  stripe: { body: '#4977a8', trim: '#31567d', accent: '#df5d52', lapel: '#fff8ec', striped: true },
+};
 
 /**
  * Kawaii storybook full-body character avatars for learnfun players.
@@ -8,10 +21,12 @@ import type { ThemeId } from '../types/models';
  */
 export function AvatarCharacter({
   id,
+  jacketId = 'none',
   theme = 'montessori',
   size = 56,
 }: {
   id: string;
+  jacketId?: AvatarJacketId;
   theme?: ThemeId;
   size?: number;
 }) {
@@ -711,6 +726,48 @@ export function AvatarCharacter({
           </g>
         </g>
       )}
+
+      {/* Optional cozy storybook jacket so siblings picking the same character (e.g. two dragons!) can tell theirs apart */}
+      {jacketId && jacketId !== 'none' && (() => {
+        const pal = JACKET_PALETTES[jacketId];
+        if (!pal) return null;
+        return (
+          <g stroke={ink} strokeWidth={out * 0.9} strokeLinecap="round" strokeLinejoin="round">
+            {/* Cozy sleeves hugging both sides */}
+            <path d="M26 52 C19 54 17 62 21 67 C24 68 27 66 28 63 Z" fill={pal.body} />
+            <path d="M58 52 C65 54 67 62 63 67 C60 68 57 66 56 63 Z" fill={pal.body} />
+            {/* Main buttoned coat body with open V-collar below chin */}
+            <path
+              d="M27 51 L35 51 L42 57 L49 51 L57 51 C60 56 60 66 57 72 C53 74.5 47 75 42 75 C37 75 31 74.5 27 72 C24 66 24 56 27 51 Z"
+              fill={pal.body}
+            />
+            {/* Optional horizontal cream stripes for the Striped jacket */}
+            {pal.striped && (
+              <g stroke="#fff8ec" strokeWidth="2.6" strokeLinecap="butt">
+                <line x1="27" y1="60" x2="57" y2="60" />
+                <line x1="27" y1="66.5" x2="57" y2="66.5" />
+                <line x1="29" y1="72.5" x2="55" y2="72.5" />
+              </g>
+            )}
+            {/* Re-stroke coat silhouette cleanly over stripes */}
+            {pal.striped && (
+              <path
+                d="M27 51 L35 51 L42 57 L49 51 L57 51 C60 56 60 66 57 72 C53 74.5 47 75 42 75 C37 75 31 74.5 27 72 C24 66 24 56 27 51 Z"
+                fill="none"
+              />
+            )}
+            {/* Soft folded collar lapels */}
+            <path d="M31 50.5 L42 57.5 L35.5 60 L29 54 Z" fill={pal.lapel} />
+            <path d="M53 50.5 L42 57.5 L48.5 60 L55 54 Z" fill={pal.lapel} />
+            {/* Center seam + 2 cute buttons */}
+            <line x1="42" y1="57.5" x2="42" y2="74.5" strokeWidth={fine} />
+            <circle cx="38.2" cy="63.5" r="2.1" fill={pal.accent} strokeWidth={1.1} />
+            <circle cx="38.2" cy="69.5" r="2.1" fill={pal.accent} strokeWidth={1.1} />
+            {/* Tiny pocket patch on right side */}
+            <path d="M47 64 H53.5 V69.2 C53.5 70.5 52 71.2 50.25 71.2 C48.5 71.2 47 70.5 47 69.2 Z" fill={pal.trim} strokeWidth={1.2} />
+          </g>
+        );
+      })()}
     </svg>
   );
 }

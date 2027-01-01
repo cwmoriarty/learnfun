@@ -1,4 +1,5 @@
 import type {
+  AvatarJacketId,
   ChildProfile,
   ChildSettings,
   CognitiveDomain,
@@ -21,6 +22,16 @@ export const MAX_TRIALS_PER_PROFILE = 1200;
 export const MAX_TRIALS_GLOBAL = 4000;
 
 const VALID_THEMES = new Set<ThemeId>(['montessori', 'bauhaus', 'kawaii70s']);
+const VALID_JACKETS = new Set<AvatarJacketId>([
+  'none',
+  'red',
+  'blue',
+  'yellow',
+  'green',
+  'purple',
+  'pink',
+  'stripe',
+]);
 const VALID_FOCUS_MODES = new Set<DomainFocusMode>([
   'balanced',
   'stretch_strengths',
@@ -245,6 +256,9 @@ export function importFamilyJson(
       id: p.id,
       name: p.name.trim().slice(0, 32) || 'Player',
       avatarId: typeof p.avatarId === 'string' ? p.avatarId : 'fox',
+      jacketId: VALID_JACKETS.has(p.jacketId as AvatarJacketId)
+        ? (p.jacketId as AvatarJacketId)
+        : undefined,
       age,
       pictureSequence: seq,
       passwordHash: forwardHash,
