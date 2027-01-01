@@ -41,6 +41,8 @@ import { WonderShelfView } from './components/WonderShelfView';
 import { MarbleChimeBoard } from './components/freeplay/MarbleChimeBoard';
 import { PatternAtelier } from './components/freeplay/PatternAtelier';
 import { SoundLoom } from './components/freeplay/SoundLoom';
+import { DrawingPad } from './components/freeplay/DrawingPad';
+import { PicturePuzzle } from './components/freeplay/PicturePuzzle';
 
 type AppView =
   | { kind: 'lock' }
@@ -531,7 +533,7 @@ export function App() {
         )}
 
         {view.kind === 'freeplay' && activeProfile && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             <div className="stage-header">
               <button
                 type="button"
@@ -569,7 +571,11 @@ export function App() {
                     ? 'Drop marbles and move pegs to hear the chimes!'
                     : view.toyId === 'atelier'
                       ? 'Place wooden shapes and build anything you like!'
-                      : 'Tap beads on the loom to weave a calm tune!'
+                      : view.toyId === 'draw'
+                        ? 'Draw with crayons, paint, and stamps!'
+                        : view.toyId === 'jigsaw'
+                          ? 'Match the 16 pieces to build the picture!'
+                          : 'Tap beads on the loom to weave a calm tune!'
                 }
               />
             )}
@@ -577,6 +583,8 @@ export function App() {
             {view.toyId === 'marbles' && <MarbleChimeBoard theme={activeTheme} />}
             {view.toyId === 'atelier' && <PatternAtelier />}
             {view.toyId === 'loom' && <SoundLoom />}
+            {view.toyId === 'draw' && <DrawingPad />}
+            {view.toyId === 'jigsaw' && <PicturePuzzle />}
           </div>
         )}
 

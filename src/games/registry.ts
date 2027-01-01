@@ -152,4 +152,16 @@ export const FREE_PLAY_TOYS: FreePlayMetadata[] = [
     subtitle: 'Tap beads to make calm songs',
     iconKey: 'loom',
   },
+  {
+    id: 'draw',
+    title: 'Drawing Pad',
+    subtitle: 'Crayons, paint, and stamps',
+    iconKey: 'draw',
+  },
+  {
+    id: 'jigsaw',
+    title: 'Picture Puzzle',
+    subtitle: 'Easy 4×4 picture pieces',
+    iconKey: 'jigsaw',
+  },
 ];

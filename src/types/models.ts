@@ -33,7 +33,7 @@ export type GameId =
   | 'sudoku'
   | 'trails';
 
-export type FreePlayId = 'marbles' | 'atelier' | 'loom';
+export type FreePlayId = 'marbles' | 'atelier' | 'loom' | 'draw' | 'jigsaw';
 
 export type GuessClass = 'deliberate' | 'uncertain' | 'rapid_guess' | 'lucky_fast';
 

@@ -1095,32 +1095,38 @@ dialog.learnfun-dialog::backdrop {
 
 .freeplay-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 960px) {
   .freeplay-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .freeplay-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .freeplay-tile {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   text-align: left;
   padding: var(--space-2) var(--space-3);
   background: var(--surface-tray);
   border: 1.5px solid var(--surface-tray-edge);
   border-radius: var(--radius-card);
-  min-block-size: 68px;
+  min-block-size: 66px;
   box-shadow: 0 3px 0 rgba(68, 48, 25, 0.16), var(--shadow-sm);
 }
 
 .freeplay-tile .game-tile-icon {
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   background: var(--surface-raised);
 }
 
@@ -1723,6 +1729,167 @@ dialog.learnfun-dialog::backdrop {
   box-shadow: var(--shadow-md);
   touch-action: none;
   display: block;
+}
+
+/* Pok Pok-style Drawing Pad (One-Page) */
+.drawing-pad-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.drawing-pad-tools {
+  width: 100%;
+  max-width: 860px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+.drawing-pad-canvas {
+  width: 100%;
+  max-width: 860px;
+  max-height: calc(100dvh - 325px);
+  aspect-ratio: 820 / 500;
+  cursor: crosshair;
+}
+
+/* Easy 4x4 Picture Puzzle (One-Page) */
+.jigsaw-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 980px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.jigsaw-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.jigsaw-workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, 450px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 820px) {
+  .jigsaw-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.jigsaw-board-wrap {
+  padding: var(--space-3);
+}
+
+.jigsaw-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  border-radius: var(--radius-tile);
+  overflow: hidden;
+  border: 2px solid var(--border-strong);
+  background: var(--surface);
+}
+
+.jigsaw-board.solved {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-tint);
+}
+
+.jigsaw-guide-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.24;
+  pointer-events: none;
+}
+
+.jigsaw-slot {
+  position: relative;
+  padding: 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  border-radius: 0;
+  border: 1px dashed rgba(42, 35, 28, 0.22);
+  background: transparent;
+  box-shadow: none;
+  z-index: 1;
+}
+
+.jigsaw-slot:hover:not(.placed) {
+  transform: none;
+  box-shadow: none;
+  background: var(--accent-tint);
+}
+
+.jigsaw-slot.ready:not(.placed) {
+  border-color: var(--accent);
+  background: rgba(45, 106, 79, 0.06);
+}
+
+.jigsaw-slot.placed {
+  border: 0.5px solid rgba(42, 35, 28, 0.08);
+  cursor: default;
+}
+
+.jigsaw-slot.snapped {
+  animation: toy-pulse 420ms var(--ease-standard);
+}
+
+.jigsaw-slot.nudged {
+  background: rgba(184, 107, 46, 0.22);
+}
+
+.jigsaw-tray {
+  padding: var(--space-3);
+  min-block-size: 320px;
+}
+
+.jigsaw-pieces-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.jigsaw-tray-piece {
+  padding: 0;
+  min-block-size: 0;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: 0 3px 0 rgba(42, 35, 28, 0.16);
+}
+
+.jigsaw-tray-piece.selected {
+  border-color: var(--accent);
+  border-width: 3px;
+  transform: translateY(-3px) scale(1.04);
+  box-shadow: 0 6px 0 rgba(45, 106, 79, 0.22), var(--shadow-md);
+}
+
+.jigsaw-piece-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
 }
 
 /* ==========================================================================

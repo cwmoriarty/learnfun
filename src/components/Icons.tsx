@@ -1028,6 +1028,32 @@ export function GameIcon({ iconKey, size = 24 }: { iconKey: string; size?: numbe
           <path d="M13 6.5 Q15 4.5 17 6.5 M22.5 13.5 Q24.5 11.5 26.5 13.5" stroke={orange} strokeWidth="1.35" />
         </g>
       )}
+
+      {/* 16. Drawing Pad (Free Play) — chunky wooden crayon drawing a warm rainbow squiggle */}
+      {iconKey === 'draw' && (
+        <g>
+          <path d="M6 31 C11 25 16 34 22 28 C27 23 31 28 34 25" stroke={blue} strokeWidth="3.2" />
+          <path d="M7 26 C12 21 17 29 23 23" stroke={yellow} strokeWidth="2.4" />
+          <g transform="translate(22 16) rotate(-38)">
+            <rect x="-11" y="-4" width="18" height="8" rx="2" fill={red} />
+            <rect x="-6" y="-4" width="5" height="8" fill={cream} strokeWidth="1.2" />
+            <polygon points="7,-4 14,0 7,4" fill={orange} />
+          </g>
+        </g>
+      )}
+
+      {/* 17. Picture Puzzle (Free Play) — 4 colorful interlocking puzzle tiles */}
+      {iconKey === 'jigsaw' && (
+        <g>
+          <rect x="5" y="5" width="14" height="14" rx="3" fill={red} />
+          <rect x="21" y="5" width="14" height="14" rx="3" fill={yellow} />
+          <rect x="5" y="21" width="14" height="14" rx="3" fill={blue} />
+          <rect x="21" y="21" width="14" height="14" rx="3" fill={green} />
+          <circle cx="19" cy="12" r="2.8" fill={red} />
+          <circle cx="12" cy="21" r="2.8" fill={blue} />
+          <circle cx="28" cy="19" r="2.8" fill={yellow} />
+        </g>
+      )}
     </svg>
   );
 }
