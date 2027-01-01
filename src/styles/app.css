@@ -2128,3 +2128,106 @@ dialog.learnfun-dialog::backdrop {
     break-inside: avoid;
   }
 }
+
+/* ==========================================================================
+   Top-Left Child Name Card & Quick Local Player Switcher
+   ========================================================================== */
+.player-switcher-wrap {
+  position: relative;
+}
+
+.topbar-player-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 46px;
+  padding: 4px 14px 4px 8px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 3px 0 rgba(42, 35, 28, 0.14), var(--shadow-sm);
+  color: var(--ink);
+}
+
+.topbar-player-card:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-tint) 45%, var(--surface-raised));
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 rgba(42, 35, 28, 0.16), var(--shadow-md);
+}
+
+.topbar-player-name {
+  font-weight: 600;
+  font-size: 1.06rem;
+  letter-spacing: -0.01em;
+}
+
+.player-switcher-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 236px;
+  padding: 8px;
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 14px 32px rgba(42, 35, 28, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 80;
+}
+
+.player-switcher-item {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 12px 6px 8px;
+  min-block-size: 48px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 2px 0 rgba(42, 35, 28, 0.1);
+}
+
+.player-switcher-item.current {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.player-switcher-item-name {
+  flex: 1;
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.player-switcher-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 4px;
+}
+
+.player-switcher-action {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  min-block-size: 42px;
+  padding-inline: 12px;
+  border-radius: var(--radius-control);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.player-switcher-action:hover {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink);
+  transform: none;
+  box-shadow: none;
+}

@@ -27,6 +27,7 @@ import { soundEngine } from './engine/audio';
 import { FREE_PLAY_TOYS } from './games/registry';
 
 import { BrandMark, UiIcon } from './components/Icons';
+import { AvatarCharacter } from './components/AvatarArt';
 import { KawaiiGuideBubble } from './components/KawaiiGuide';
 import { PictureLockScreen } from './components/PictureLockScreen';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -58,6 +59,19 @@ type AppView =
   | { kind: 'shelf'; profileId: string }
   | { kind: 'parent'; profileId: string };
 
+const LOCAL_SIGNED_IN_KEY = 'learnfun.localSignedInIds.v1';
+
+function loadLocalSignedInIds(): string[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_SIGNED_IN_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   const [family, setFamily] = useState<FamilySpace>(() => loadFamilySpaceSync());
   const familyRef = useRef<FamilySpace>(family);
@@ -65,6 +79,9 @@ export function App() {
   const userMutatedRef = useRef(false);
 
   const [view, setView] = useState<AppView>({ kind: 'lock' });
+  const [localSignedInIds, setLocalSignedInIds] = useState<string[]>(() => loadLocalSignedInIds());
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const switcherRef = useRef<HTMLDivElement>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [joinSyncGateOpen, setJoinSyncGateOpen] = useState(false);
   const [joinSyncModalOpen, setJoinSyncModalOpen] = useState(false);
@@ -153,6 +170,38 @@ export function App() {
       setView({ kind: 'lock' });
     }
   }, [view.kind, activeProfile]);
+
+  const rememberLocalChild = (profileId: string) => {
+    setLocalSignedInIds((prev) => {
+      if (prev.includes(profileId)) return prev;
+      const next = [...prev, profileId];
+      try {
+        localStorage.setItem(LOCAL_SIGNED_IN_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  // Close quick player switcher on outside click or Escape
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSwitcherOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [switcherOpen]);
 
   const activeTheme: ThemeId = activeProfile?.settings.theme ?? family.defaultTheme;
   const reducedMotion = activeProfile?.settings.reducedMotion ?? false;
@@ -271,6 +320,7 @@ export function App() {
     }
 
     setOnboardingOpen(false);
+    rememberLocalChild(profile.id);
     if (view.kind === 'lock') {
       setView({ kind: 'playroom', profileId: profile.id });
     }
@@ -307,6 +357,7 @@ export function App() {
         setView({ kind: 'parent', profileId: matched.id });
       }
     } else {
+      rememberLocalChild(matched.id);
       setView({ kind: 'playroom', profileId: matched.id });
     }
   };
@@ -407,6 +458,15 @@ export function App() {
     view.kind === 'parent' ||
     (activeProfile?.settings.allowChildThemeSwitch ?? true);
 
+  const showChildNameCard = Boolean(
+    activeProfile && view.kind !== 'lock' && view.kind !== 'parent'
+  );
+  const switchableProfiles = showChildNameCard && activeProfile
+    ? family.profiles.filter(
+        (p) => p.id === activeProfile.id || localSignedInIds.includes(p.id)
+      )
+    : [];
+
   return (
     <div className="app-shell">
       <a href="#main-content" className="visually-hidden">
@@ -414,10 +474,99 @@ export function App() {
       </a>
 
       <header className="topbar no-print">
-        <div className="topbar-brand">
-          <BrandMark size={34} />
-          <span>learnfun</span>
-        </div>
+        {showChildNameCard && activeProfile ? (
+          <div className="player-switcher-wrap" ref={switcherRef}>
+            <button
+              type="button"
+              className="topbar-player-card"
+              aria-haspopup="menu"
+              aria-expanded={switcherOpen}
+              aria-label={`Switch player (signed in as ${activeProfile.name})`}
+              onClick={() => {
+                soundEngine.playTap();
+                setSwitcherOpen((o) => !o);
+              }}
+            >
+              <AvatarCharacter
+                id={activeProfile.avatarId}
+                jacketId={activeProfile.jacketId}
+                theme={activeTheme}
+                size={36}
+              />
+              <span className="topbar-player-name">{activeProfile.name}</span>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{
+                  opacity: 0.72,
+                  transform: switcherOpen ? 'rotate(180deg)' : undefined,
+                  transition: 'transform 150ms ease',
+                }}
+              >
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+
+            {switcherOpen && (
+              <div className="player-switcher-menu" role="menu" aria-label="Switch player">
+                {switchableProfiles.map((p) => {
+                  const isCurrent = p.id === activeProfile.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isCurrent}
+                      className={`player-switcher-item ${isCurrent ? 'current' : ''}`}
+                      onClick={() => {
+                        soundEngine.playTap();
+                        setSwitcherOpen(false);
+                        if (!isCurrent) {
+                          setView({ kind: 'playroom', profileId: p.id });
+                        }
+                      }}
+                    >
+                      <AvatarCharacter
+                        id={p.avatarId}
+                        jacketId={p.jacketId}
+                        theme={p.settings.theme}
+                        size={38}
+                      />
+                      <span className="player-switcher-item-name">{p.name}</span>
+                      {isCurrent && <UiIcon name="check" size={16} />}
+                    </button>
+                  );
+                })}
+                <div className="player-switcher-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="player-switcher-action"
+                  onClick={() => {
+                    soundEngine.playTap();
+                    setSwitcherOpen(false);
+                    setView({ kind: 'lock' });
+                  }}
+                >
+                  <UiIcon name="lock" size={16} />
+                  <span>Sign in another player</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="topbar-brand">
+            <BrandMark size={34} />
+            <span>learnfun</span>
+          </div>
+        )}
 
         <div className="topbar-actions">
           {canSwitchThemeInTopbar && (
@@ -487,7 +636,10 @@ export function App() {
             familySalt={family.id}
             theme={activeTheme}
             shuffleGrid={family.profiles.some((p) => p.settings.shufflePasswordGrid)}
-            onLoginChild={(p) => setView({ kind: 'playroom', profileId: p.id })}
+            onLoginChild={(p) => {
+              rememberLocalChild(p.id);
+              setView({ kind: 'playroom', profileId: p.id });
+            }}
             onLoginParent={(p) => {
               if (p.settings.parentPinHash) {
                 setPendingPinProfile(p);
