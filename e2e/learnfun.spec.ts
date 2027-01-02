@@ -86,9 +86,9 @@ test.describe('learnfun Production E2E Suite', () => {
     await page.goto('/');
     await expectZeroVerticalScroll(page);
 
-    // Verify legacy 4-picture fallback is reachable even on a brand-new device
+    // Verify legacy 4-picture toggle is completely removed from sign-in
     await page.getByRole('button', { name: 'Sign in with pictures' }).click();
-    await expect(page.getByRole('button', { name: '4-picture key' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /4-picture key/i })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back' }).click();
 
     // 1. Create first Dragon sibling (Mia, Berry Red) -> enters Playroom with 1 starter toy & zero scroll
