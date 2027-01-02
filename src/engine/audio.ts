@@ -1,4 +1,4 @@
-import type { ThemeId } from '../types/models';
+import type { ThemeId, WorldId } from '../types/models';
 
 export type LoomTimbre =
   | 'marimba'
@@ -68,6 +68,7 @@ class SoundEngine {
   private enabled = true;
   private voiceEnabled = false;
   private theme: ThemeId = 'montessori';
+  private world: WorldId = 'meadow';
   private chordTimers: number[] = [];
   private cachedVoice: SpeechSynthesisVoice | null = null;
   private voicesBound = false;
@@ -86,15 +87,20 @@ class SoundEngine {
     window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
   }
 
-  configure(opts: { enabled: boolean; voiceEnabled: boolean; theme: ThemeId }) {
+  configure(opts: { enabled: boolean; voiceEnabled: boolean; theme: ThemeId; world?: WorldId }) {
     this.enabled = opts.enabled;
     this.voiceEnabled = opts.voiceEnabled;
     this.theme = opts.theme;
+    if (opts.world) this.world = opts.world;
     this.ensureVoiceListener();
     if (!opts.enabled) {
       this.cancelScheduled();
       this.stopSpeaking();
     }
+  }
+
+  setWorld(world: WorldId) {
+    this.world = world;
   }
 
   cancelScheduled() {
@@ -468,14 +474,34 @@ class SoundEngine {
     }
   }
 
-  /** Ascending sparkling wind-chime "ching!" on picture / step taps */
+  /** Ascending world-tuned acoustic chime on picture / step taps */
   playStep(index: number) {
     const pentatonic = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+    const freq = pentatonic[index % pentatonic.length];
     this.triggerHaptic('light');
-    this.playChing(pentatonic[index % pentatonic.length], 0.34, 0.056);
+    switch (this.world) {
+      case 'island':
+        this.playSteelDrum(freq * 0.85);
+        return;
+      case 'ice_cave':
+        this.playMusicBox(freq * 1.12);
+        return;
+      case 'observatory':
+        this.playHarp(freq * 0.9);
+        return;
+      case 'coral_reef':
+        this.playFlute(freq * 0.92);
+        return;
+      case 'starlight':
+        this.playChing(freq, 0.44, 0.052);
+        return;
+      case 'meadow':
+      default:
+        this.playChing(freq, 0.34, 0.056);
+    }
   }
 
-  /** Warm celesta + sparkling brass bell "ching!" chord on solve */
+  /** Warm world-voiced acoustic chord on solve (zero harsh beeps) */
   playSuccess() {
     this.triggerHaptic('success');
     const notes =
@@ -485,7 +511,21 @@ class SoundEngine {
     notes.forEach((f, idx) => {
       const id = window.setTimeout(() => {
         this.chordTimers = this.chordTimers.filter((t) => t !== id);
-        this.playChing(f, idx === notes.length - 1 ? 0.62 : 0.32, idx === notes.length - 1 ? 0.068 : 0.048);
+        if (this.world === 'island') {
+          this.playSteelDrum(f);
+        } else if (this.world === 'ice_cave') {
+          this.playMusicBox(f * 1.15);
+        } else if (this.world === 'observatory') {
+          this.playHarp(f);
+        } else if (this.world === 'coral_reef') {
+          this.playFlute(f);
+        } else {
+          this.playChing(
+            f,
+            idx === notes.length - 1 ? 0.62 : 0.32,
+            idx === notes.length - 1 ? 0.068 : 0.048
+          );
+        }
       }, idx * 70);
       this.chordTimers.push(id);
     });

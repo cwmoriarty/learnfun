@@ -142,6 +142,7 @@ export function CardSortGame({
   const firstMoveRef = useRef<number | null>(null);
   const totalTapsRef = useRef(0);
   const justShiftedSilentlyRef = useRef(false);
+  const probeExcusedThisCardRef = useRef(false);
   const doneTimerRef = useRef<number | null>(null);
 
   const [cardIdx, setCardIdx] = useState(0);
@@ -163,6 +164,7 @@ export function CardSortGame({
     firstMoveRef.current = null;
     totalTapsRef.current = 0;
     justShiftedSilentlyRef.current = false;
+    probeExcusedThisCardRef.current = false;
     setCardIdx(0);
     setRule(puzzleSeed % 2 === 0 ? 'color' : 'shape');
     setPrevRule(null);
@@ -174,7 +176,21 @@ export function CardSortGame({
     setWrongPilesThisCard(new Set());
     setFeedback('none');
     setDone(false);
-    return () => {
+    // Keyboard shortcuts 1-4 to pick any of the 4 reference piles
+  useEffect(() => {
+    if (done) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= '1' && e.key <= '4') {
+        e.preventDefault();
+        handleSort(Number(e.key) - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, cardIdx, rule, wrongPilesThisCard]);
+
+  return () => {
       if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
     };
   }, [puzzleSeed, difficulty]);
@@ -203,9 +219,10 @@ export function CardSortGame({
       if (firstTryOnCard) {
         if (prevRule && matchesRule(activeCard, ref, prevRule)) {
           // Standard WCST scoring: first card immediately after an unannounced shift is
-          // a legitimate discovery probe, NOT a perseverative error!
+          // a legitimate discovery probe, NOT a perseverative error or accuracy penalty!
           if (hiddenRuleMode && justShiftedSilentlyRef.current) {
             justShiftedSilentlyRef.current = false;
+            probeExcusedThisCardRef.current = true;
           } else {
             setPerseverativeErrors((p) => p + 1);
           }
@@ -224,10 +241,13 @@ export function CardSortGame({
 
     justShiftedSilentlyRef.current = false;
     soundEngine.playStep(cardIdx);
-    const nextCorrect = correctCount + (firstTryOnCard ? 1 : 0);
+    const countedAsFirstTry =
+      firstTryOnCard || (probeExcusedThisCardRef.current && wrongPilesThisCard.size === 1);
+    probeExcusedThisCardRef.current = false;
+    const nextCorrect = correctCount + (countedAsFirstTry ? 1 : 0);
     let nextRule = rule;
     let nextPrevRule = prevRule;
-    let nextStreak = firstTryOnCard ? streakInRule + 1 : 1;
+    let nextStreak = countedAsFirstTry ? streakInRule + 1 : 1;
     let shiftedNow = false;
 
     setFeedback('match');
@@ -288,6 +308,20 @@ export function CardSortGame({
       setCardIdx((i) => i + 1);
     }
   };
+
+  // Keyboard shortcuts 1-4 to pick any of the 4 reference piles
+  useEffect(() => {
+    if (done) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= '1' && e.key <= '4') {
+        e.preventDefault();
+        handleSort(Number(e.key) - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, cardIdx, rule, wrongPilesThisCard]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>

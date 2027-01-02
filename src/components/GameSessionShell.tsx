@@ -15,7 +15,7 @@ import { GAME_BY_ID } from '../games/registry';
 import { soundEngine } from '../engine/audio';
 import { pickOffScreenQuest, resolveActiveWorld } from '../engine/worlds';
 import { UiIcon } from './Icons';
-import { WorldEmblem } from './WorldArt';
+import { WorldBackdrop, WorldEmblem } from './WorldArt';
 import { ErrorBoundary } from './ErrorBoundary';
 import { GameHowToPlayModal } from './GameHowToPlayModal';
 import { CalmCornerModal } from './CalmCornerModal';
@@ -54,8 +54,8 @@ const GAME_COMPONENTS: Record<GameId, React.ComponentType<GameComponentProps>> =
 };
 
 function getMaxHintsForGame(gameId: GameId, difficulty: number): number {
-  // Hide Hint in fast-response / inhibitory / pure-recall tasks where hints are irrelevant
-  if (gameId === 'inhibition' || gameId === 'flanker' || gameId === 'corsi') return 0;
+  // Hide Hint in fast-response inhibitory tasks where hints are irrelevant; allow 1 replay hint in Corsi
+  if (gameId === 'inhibition' || gameId === 'flanker') return 0;
   if (gameId === 'cardsort' && difficulty <= 4) return 0; // Rule already shown explicitly
   if (
     gameId === 'matrices' ||
@@ -68,6 +68,13 @@ function getMaxHintsForGame(gameId: GameId, difficulty: number): number {
   }
   return 1;
 }
+
+const METACOGNITIVE_STRATEGIES = [
+  { id: 'looked_closely', label: 'Looked closely' },
+  { id: 'small_step', label: 'One small step' },
+  { id: 'used_clue', label: 'Used a clue' },
+  { id: 'took_breath', label: 'Took a breath' },
+] as const;
 
 function MiniMarbleJar({
   filled,
@@ -173,7 +180,9 @@ export function GameSessionShell({
     tone: 'good' | 'neutral' | 'warn';
     finishedFlow?: boolean;
     retrySameStep?: boolean;
+    showReflection?: boolean;
   } | null>(null);
+  const [pickedStrategy, setPickedStrategy] = useState<string | null>(null);
   const [pendingSunset, setPendingSunset] = useState(false);
   const [sunsetReached, setSunsetReached] = useState(false);
   const [calmOpen, setCalmOpen] = useState(false);
@@ -214,10 +223,14 @@ export function GameSessionShell({
   const meta = GAME_BY_ID[activeStep.gameId];
   const ActiveGame = GAME_COMPONENTS[activeStep.gameId];
   const maxHints = getMaxHintsForGame(activeStep.gameId, activeStep.difficulty);
+  const isSelGame = activeStep.gameId === 'feelings' || activeStep.gameId === 'perspective';
 
   useEffect(() => {
-    soundEngine.speak(meta.shortCue);
-  }, [meta.shortCue, puzzleSeed]);
+    // SEL games own their full story + question read-aloud; avoid cancelling it from the shell
+    if (!isSelGame) {
+      soundEngine.speak(meta.shortCue);
+    }
+  }, [meta.shortCue, puzzleSeed, isSelGame]);
 
   const handleRapidWarning = () => {
     soundEngine.playBreathPause();
@@ -298,6 +311,7 @@ export function GameSessionShell({
       return;
     }
 
+    setPickedStrategy(null);
     const isLastFlowStep = mode.kind === 'flow' && stepIdx + 1 >= mode.steps.length;
     if (isLastFlowStep) {
       setBetweenState({
@@ -306,6 +320,7 @@ export function GameSessionShell({
           : 'All 6 done! Nice persistence.',
         tone: 'good',
         finishedFlow: true,
+        showReflection: true,
       });
     } else if (result.correct) {
       const stretchCheers = [
@@ -327,6 +342,7 @@ export function GameSessionShell({
             ? 'Super quick! Let us try a trickier one.'
             : cheer,
         tone: 'good',
+        showReflection: earnedHardSolve,
       });
     } else {
       setBetweenState({
@@ -551,34 +567,38 @@ export function GameSessionShell({
         </div>
       </div>
 
-      {isKawaii ? (
-        <KawaiiGuideBubble
-          theme={profile.settings.theme}
-          character="momo"
-          mood={momoCueMood}
-          tone={hintLevel > 0 && !betweenState ? 'idea' : 'neutral'}
-          compact
-          message={hintLevel > 0 && !betweenState ? `Clue on! ${meta.shortCue}` : meta.shortCue}
-          action={listenButton}
-        />
-      ) : (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 'var(--space-2)',
-            flexWrap: 'wrap',
-          }}
-        >
-          <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '1.06rem', fontWeight: 500 }}>
-            {meta.shortCue}
-          </p>
-          {listenButton}
-        </div>
+      {!isSelGame && (
+        isKawaii ? (
+          <KawaiiGuideBubble
+            theme={profile.settings.theme}
+            character="momo"
+            mood={momoCueMood}
+            tone={hintLevel > 0 && !betweenState ? 'idea' : 'neutral'}
+            compact
+            message={hintLevel > 0 && !betweenState ? `Clue on! ${meta.shortCue}` : meta.shortCue}
+            action={listenButton}
+          />
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 'var(--space-2)',
+              flexWrap: 'wrap',
+            }}
+          >
+            <p style={{ textAlign: 'center', color: 'var(--ink-secondary)', fontSize: '1.02rem', fontWeight: 500 }}>
+              {meta.shortCue}
+            </p>
+            {listenButton}
+          </div>
+        )
       )}
 
-      <div className="tray stage-board">
+      <div className="tray stage-board stage-board--world">
+        <WorldBackdrop id={activeWorld.id} className="stage-world-backdrop" intensity="soft" />
+
         {breathPause && (
           <div className="breath-overlay" role="status" aria-live="polite">
             {isKawaii ? (
@@ -602,33 +622,28 @@ export function GameSessionShell({
           </div>
         )}
 
-        <ErrorBoundary onReset={onExit}>
-          <ActiveGame
-            key={`${activeStep.gameId}-${puzzleSeed}-${activeStep.difficulty}`}
-            difficulty={activeStep.difficulty}
-            age={profile.age}
-            theme={profile.settings.theme}
-            tapToPlaceMode={profile.settings.tapToPlaceMode}
-            voiceNarration={profile.settings.voiceNarration}
-            hintLevel={hintLevel}
-            puzzleSeed={puzzleSeed}
-            onRapidGuessWarning={handleRapidWarning}
-            onComplete={handleTrialComplete}
-          />
-        </ErrorBoundary>
+        <div className="stage-board-inner">
+          <ErrorBoundary onReset={onExit}>
+            <ActiveGame
+              key={`${activeStep.gameId}-${puzzleSeed}-${activeStep.difficulty}`}
+              difficulty={activeStep.difficulty}
+              age={profile.age}
+              theme={profile.settings.theme}
+              tapToPlaceMode={profile.settings.tapToPlaceMode}
+              voiceNarration={profile.settings.voiceNarration}
+              hintLevel={hintLevel}
+              puzzleSeed={puzzleSeed}
+              onRapidGuessWarning={handleRapidWarning}
+              onComplete={handleTrialComplete}
+            />
+          </ErrorBoundary>
+        </div>
+      </div>
 
-        {betweenState && (
-          <div
-            style={{
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 'var(--space-3)',
-              paddingTop: 'var(--space-3)',
-              borderTop: 'var(--border-width) solid var(--border)',
-            }}
-          >
+      {/* Docked Between-Puzzle Tray (never pushes active board controls off-screen) */}
+      {betweenState && (
+        <div className="stage-between-dock" role="region" aria-label="Puzzle feedback">
+          <div className="stage-between-row">
             {isKawaii ? (
               <KawaiiGuideBubble
                 theme={profile.settings.theme}
@@ -650,44 +665,74 @@ export function GameSessionShell({
                 {betweenState.message}
               </div>
             )}
-            <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
-              {betweenState.finishedFlow ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)', maxWidth: 560 }}>
-                  <div
-                    className="card"
-                    style={{
-                      padding: 'var(--space-3) var(--space-4)',
-                      background: activeWorld.tint,
-                      borderColor: activeWorld.border,
-                      textAlign: 'left',
-                    }}
-                  >
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: activeWorld.accent }}>
-                      OFF-SCREEN QUEST · {activeWorld.name.toUpperCase()}
-                    </div>
-                    <div style={{ fontWeight: 600, marginTop: 2 }}>{offScreenQuest.title}</div>
-                    <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
-                      {offScreenQuest.prompt}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
-                    <button type="button" className="btn-primary" style={{ minHeight: 52, paddingInline: 28, fontSize: '1.04rem' }} onClick={onExit}>
-                      Playroom
-                    </button>
-                    <button type="button" className="btn-soft" style={{ minHeight: 52, paddingInline: 24, fontSize: '1rem' }} onClick={onOpenFreePlay}>
-                      Free play
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button type="button" className="btn-primary" style={{ minHeight: 56, paddingInline: 30, fontSize: '1.06rem' }} onClick={handleNext}>
-                  {betweenState.retrySameStep ? 'Try a fresh one' : 'Next puzzle'}
-                </button>
-              )}
-            </div>
+
+            {!betweenState.finishedFlow && (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ minHeight: 50, paddingInline: 26, fontSize: '1.02rem', flexShrink: 0 }}
+                onClick={handleNext}
+              >
+                {betweenState.retrySameStep ? 'Try a fresh one' : 'Next puzzle'}
+              </button>
+            )}
           </div>
-        )}
-      </div>
+
+          {betweenState.showReflection && (
+            <div className="metacog-strip" role="group" aria-label="What helped your brain">
+              <span className="metacog-label">
+                {pickedStrategy ? 'Great brain habit!' : 'What helped?'}
+              </span>
+              {METACOGNITIVE_STRATEGIES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`metacog-chip ${pickedStrategy === s.id ? 'active' : ''}`}
+                  aria-pressed={pickedStrategy === s.id}
+                  onClick={() => {
+                    soundEngine.playStep(METACOGNITIVE_STRATEGIES.indexOf(s));
+                    setPickedStrategy(s.id);
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {betweenState.finishedFlow && (
+            <div className="stage-between-flow-end">
+              <div
+                className="card"
+                style={{
+                  padding: 'var(--space-2) var(--space-3)',
+                  background: activeWorld.tint,
+                  borderColor: activeWorld.border,
+                  textAlign: 'left',
+                  flex: 1,
+                  minWidth: 240,
+                }}
+              >
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: activeWorld.accent }}>
+                  OFF-SCREEN QUEST · {activeWorld.name.toUpperCase()}
+                </div>
+                <div style={{ fontWeight: 600, fontSize: '0.94rem', marginTop: 2 }}>{offScreenQuest.title}</div>
+                <p style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+                  {offScreenQuest.prompt}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+                <button type="button" className="btn-primary" style={{ minHeight: 48, paddingInline: 24 }} onClick={onExit}>
+                  Playroom
+                </button>
+                <button type="button" className="btn-soft" style={{ minHeight: 48, paddingInline: 20 }} onClick={onOpenFreePlay}>
+                  Free play
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <GameHowToPlayModal
         open={helpOpen}

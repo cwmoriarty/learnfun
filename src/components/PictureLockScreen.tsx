@@ -146,10 +146,6 @@ export function PictureLockScreen({
     return () => clearPendingTimer();
   }, []);
 
-  useEffect(() => {
-    if (!hasLegacyProfile) setLegacyMode(false);
-  }, [hasLegacyProfile]);
-
   const currentItems = useMemo(() => {
     if (legacyMode) {
       return shuffleGrid ? getShuffledPictures(gridSeed) : PASSWORD_PICTURES;
@@ -656,7 +652,7 @@ export function PictureLockScreen({
               >
                 Clear
               </button>
-              {hasLegacyProfile && (
+              {(hasLegacyProfile || profiles.length === 0) && (
                 <button
                   type="button"
                   className="btn-quiet"
@@ -669,7 +665,7 @@ export function PictureLockScreen({
                     setStatus({ tone: 'neutral', text: '' });
                   }}
                 >
-                  {legacyMode ? 'Use 5-step key' : 'Use 4-picture key'}
+                  {legacyMode ? '5-step key' : '4-picture key'}
                 </button>
               )}
             </div>

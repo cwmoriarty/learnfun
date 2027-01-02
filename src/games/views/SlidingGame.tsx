@@ -51,6 +51,7 @@ export function SlidingGame({
   const [selectedId, setSelectedId] = useState<string>('t');
   const [moves, setMoves] = useState(0);
   const [solved, setSolved] = useState(false);
+  const [dragOffset, setDragOffset] = useState<{ blockId: string; dx: number; dy: number } | null>(null);
 
   useEffect(() => {
     if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
@@ -310,8 +311,31 @@ export function SlidingGame({
                       moved: false,
                     };
                   }}
+                  onPointerMove={(e) => {
+                    const drag = dragRef.current;
+                    if (!drag || drag.blockId !== block.id || !e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      return;
+                    }
+                    const boardWidth = boardRef.current?.getBoundingClientRect().width ?? 280;
+                    const cellPx = boardWidth / puzzle.size;
+                    // Clamp live translation to legal slide range along the block's axis
+                    let maxNeg = 0;
+                    while (canSlideBlock(puzzle.size, blocks, block.id, maxNeg - 1)) maxNeg--;
+                    let maxPos = 0;
+                    while (canSlideBlock(puzzle.size, blocks, block.id, maxPos + 1)) maxPos++;
+
+                    const raw = block.orientation === 'h' ? e.clientX - drag.startX : e.clientY - drag.startY;
+                    if (Math.abs(raw) > 4) drag.moved = true;
+                    const clamped = Math.max(maxNeg * cellPx, Math.min(maxPos * cellPx, raw));
+                    setDragOffset({
+                      blockId: block.id,
+                      dx: block.orientation === 'h' ? clamped : 0,
+                      dy: block.orientation === 'v' ? clamped : 0,
+                    });
+                  }}
                   onPointerUp={(e) => {
                     const drag = dragRef.current;
+                    setDragOffset(null);
                     if (!drag || drag.blockId !== block.id) {
                       dragRef.current = null;
                       return;
@@ -338,11 +362,15 @@ export function SlidingGame({
                   }}
                   onPointerCancel={() => {
                     dragRef.current = null;
+                    setDragOffset(null);
+                  }}
+                  onLostPointerCapture={() => {
+                    setDragOffset(null);
                   }}
                   aria-label={`${block.isTarget ? 'Target red' : block.color} ${block.orientation === 'h' ? 'horizontal' : 'vertical'} block at row ${block.row + 1} column ${block.col + 1}`}
                   style={{
                     position: 'absolute',
-                    zIndex: 2,
+                    zIndex: dragOffset?.blockId === block.id ? 4 : 2,
                     left: `calc(${block.col * cellPct}% + 2.5px)`,
                     top: `calc(${block.row * cellPct}% + 2.5px)`,
                     width: `calc(${wPct}% - 5px)`,
@@ -357,11 +385,18 @@ export function SlidingGame({
                     color: '#ffffff',
                     fontWeight: 600,
                     fontSize: '1.35rem',
-                    cursor: 'grab',
+                    cursor: dragOffset?.blockId === block.id ? 'grabbing' : 'grab',
                     touchAction: 'none',
                     WebkitUserSelect: 'none',
                     userSelect: 'none',
-                    transition: 'left 150ms var(--ease-standard), top 150ms var(--ease-standard)',
+                    transform:
+                      dragOffset?.blockId === block.id
+                        ? `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0)`
+                        : undefined,
+                    transition:
+                      dragOffset?.blockId === block.id
+                        ? 'none'
+                        : 'left 150ms var(--ease-standard), top 150ms var(--ease-standard)',
                   }}
                 >
                   {block.isTarget ? '→' : block.orientation === 'h' ? '↔' : '↕'}

@@ -113,6 +113,8 @@ export interface ChildProfile {
   marblesTowardCapsule: number;
   nextCapsuleThreshold: number; // bounded variable 5..9 deliberate marbles
   wonderShelfIds: string[];
+  /** Completed off-screen Co-Play Tabletop Quests stamped in the World Passport */
+  completedQuestIds?: string[];
   totalDeliberateSolves: number;
   createdAt: number;
   updatedAt: number;

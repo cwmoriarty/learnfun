@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ModalDialog } from './ModalDialog';
+import { UiIcon } from './Icons';
 import { soundEngine } from '../engine/audio';
 
 interface CalmCornerModalProps {
@@ -47,6 +48,8 @@ export function CalmCornerModal({ open, onClose }: CalmCornerModalProps) {
   }, [open, running, phaseIdx]);
 
   const phase = BREATH_PHASES[phaseIdx];
+  const reducedMotion =
+    typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true';
 
   return (
     <ModalDialog
@@ -55,6 +58,18 @@ export function CalmCornerModal({ open, onClose }: CalmCornerModalProps) {
       onClose={onClose}
       footer={
         <>
+          <button
+            type="button"
+            className="btn-quiet"
+            onClick={() =>
+              soundEngine.speakNow(
+                `Let us take a slow breath together. Breathe in slowly for 4 seconds. Hold gently. Blow out like a soft wind.`
+              )
+            }
+          >
+            <UiIcon name="sound_on" size={18} />
+            <span>Read aloud</span>
+          </button>
           <button
             type="button"
             className="btn-soft"
@@ -90,10 +105,18 @@ export function CalmCornerModal({ open, onClose }: CalmCornerModalProps) {
               background: 'radial-gradient(circle at 35% 35%, #a8e0c2, #4a9b6f)',
               border: '3px solid var(--accent)',
               boxShadow: '0 0 0 12px var(--accent-tint)',
-              transform: `scale(${running ? phase.scale : 1})`,
-              transition: `transform ${phase.seconds}s ease-in-out`,
+              transform: reducedMotion ? 'none' : `scale(${running ? phase.scale : 1})`,
+              transition: reducedMotion ? 'none' : `transform ${phase.seconds}s ease-in-out`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.92rem',
             }}
-          />
+          >
+            {reducedMotion && running ? `${phase.seconds}s` : null}
+          </div>
         </div>
 
         <p style={{ fontSize: '1.14rem', fontWeight: 600, color: 'var(--accent)' }} role="status" aria-live="polite">

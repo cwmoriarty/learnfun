@@ -192,6 +192,7 @@ export function TowerGame({
   const [state, setState] = useState<TowerState>(() => cloneTower(puzzle.start));
   const [selectedPeg, setSelectedPeg] = useState<0 | 1 | 2 | null>(null);
   const [movesMade, setMovesMade] = useState(0);
+  const [totalMovesDisplay, setTotalMovesDisplay] = useState(0);
   const [ruleViolations, setRuleViolations] = useState(0);
   const [solved, setSolved] = useState(false);
 
@@ -204,6 +205,7 @@ export function TowerGame({
     setState(cloneTower(puzzle.start));
     setSelectedPeg(null);
     setMovesMade(0);
+    setTotalMovesDisplay(0);
     setRuleViolations(0);
     setSolved(false);
     return () => {
@@ -254,6 +256,7 @@ export function TowerGame({
     soundEngine.playStep(nextMoves);
     setState(next);
     setMovesMade(nextMoves);
+    setTotalMovesDisplay(cumulativeMovesRef.current);
     setSelectedPeg(null);
 
     if (serializeTower(next) === serializeTower(puzzle.goal)) {
@@ -284,6 +287,20 @@ export function TowerGame({
     }
   };
 
+  // Keyboard shortcuts 1 / 2 / 3 to lift or place on Peg 1, 2, or 3
+  useEffect(() => {
+    if (solved) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '1' || e.key === '2' || e.key === '3') {
+        e.preventDefault();
+        handleTapPeg((Number(e.key) - 1) as 0 | 1 | 2);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solved, selectedPeg, state, movesMade]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', width: '100%' }}>
       <div
@@ -304,7 +321,7 @@ export function TowerGame({
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
           <span style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', fontWeight: 500 }}>
-            Your pegs · <span className="tabular">{movesMade}</span> moves (best {puzzle.optimalMoves})
+            Your pegs · <span className="tabular">{totalMovesDisplay}</span> moves (best {puzzle.optimalMoves})
           </span>
           <PegRack
             state={state}

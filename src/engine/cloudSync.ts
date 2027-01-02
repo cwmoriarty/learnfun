@@ -505,6 +505,7 @@ export async function pushTrialDelta(
 class CloudSyncCoordinator {
   private debounceTimer: number | null = null;
   private inFlight = false;
+  private inFlightPromise: Promise<void> | null = null;
   private pendingSpace: FamilySpace | null = null;
   private statusListeners = new Set<(state: SyncStatusState) => void>();
   private mergedListeners = new Set<(family: FamilySpace) => void>();
@@ -560,6 +561,8 @@ class CloudSyncCoordinator {
     }
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      // Preserve pendingSpace so reconnection flushes automatically
+      if (!this.pendingSpace) this.pendingSpace = target;
       this.setStatus({
         kind: 'offline',
         message: 'Offline — saved on this device',
@@ -571,12 +574,18 @@ class CloudSyncCoordinator {
     this.inFlight = true;
     this.setStatus({ kind: 'syncing', message: 'Syncing…', lastSyncedAt: target.lastSyncedAt });
 
+    let resolveInFlight!: () => void;
+    this.inFlightPromise = new Promise<void>((r) => {
+      resolveInFlight = r;
+    });
+
     try {
       const res = await pushCloudFamily(target);
       if (res.ok) {
         this.setStatus({ kind: 'synced', lastSyncedAt: res.family.lastSyncedAt });
         this.emitMerged(res.family);
       } else if (res.offline) {
+        if (!this.pendingSpace) this.pendingSpace = target;
         this.setStatus({
           kind: 'offline',
           message: 'Offline — saved on this device',
@@ -597,7 +606,9 @@ class CloudSyncCoordinator {
       }
     } finally {
       this.inFlight = false;
-      if (this.pendingSpace) {
+      this.inFlightPromise = null;
+      resolveInFlight();
+      if (this.pendingSpace && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         void this.flushPending();
       }
     }
@@ -614,42 +625,64 @@ class CloudSyncCoordinator {
       window.clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+
+    // Serialize cleanly behind any active push/pull so requests never race
+    if (this.inFlight && this.inFlightPromise) {
+      await this.inFlightPromise;
+    }
+
+    const latestLocal = this.pendingSpace
+      ? { ...mergeFamilySpaces(localFamily, this.pendingSpace), syncCode: localFamily.syncCode }
+      : localFamily;
     this.pendingSpace = null;
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.pendingSpace = latestLocal;
       this.setStatus({
         kind: 'offline',
         message: 'Offline — saved on this device',
-        lastSyncedAt: localFamily.lastSyncedAt,
+        lastSyncedAt: latestLocal.lastSyncedAt,
       });
       return { ok: false, error: 'Offline — saved on this device.' };
     }
 
     this.inFlight = true;
-    this.setStatus({ kind: 'syncing', message: 'Syncing…', lastSyncedAt: localFamily.lastSyncedAt });
+    this.setStatus({ kind: 'syncing', message: 'Syncing…', lastSyncedAt: latestLocal.lastSyncedAt });
+
+    let resolveInFlight!: () => void;
+    this.inFlightPromise = new Promise<void>((r) => {
+      resolveInFlight = r;
+    });
+
     try {
-      const res = await pullCloudFamily(localFamily);
+      const res = await pullCloudFamily(latestLocal);
       if (res.ok) {
         this.setStatus({ kind: 'synced', lastSyncedAt: res.family.lastSyncedAt });
         this.emitMerged(res.family);
         return { ok: true, family: res.family };
       }
       if (res.offline) {
+        if (!this.pendingSpace) this.pendingSpace = latestLocal;
         this.setStatus({
           kind: 'offline',
           message: 'Offline — saved on this device',
-          lastSyncedAt: localFamily.lastSyncedAt,
+          lastSyncedAt: latestLocal.lastSyncedAt,
         });
       } else {
         this.setStatus({
           kind: 'error',
           message: res.error,
-          lastSyncedAt: localFamily.lastSyncedAt,
+          lastSyncedAt: latestLocal.lastSyncedAt,
         });
       }
       return { ok: false, error: res.error };
     } finally {
       this.inFlight = false;
+      this.inFlightPromise = null;
+      resolveInFlight();
+      if (this.pendingSpace && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        void this.flushPending();
+      }
     }
   }
 

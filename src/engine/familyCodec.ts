@@ -288,6 +288,15 @@ export function importFamilyJson(
           : [];
         return list.length > 0 ? list : ['top'];
       })(),
+      completedQuestIds: Array.isArray(p.completedQuestIds)
+        ? Array.from(
+            new Set(
+              p.completedQuestIds.filter(
+                (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 48
+              )
+            )
+          )
+        : undefined,
       totalDeliberateSolves:
         typeof p.totalDeliberateSolves === 'number' && p.totalDeliberateSolves >= 0
           ? Math.floor(p.totalDeliberateSolves)

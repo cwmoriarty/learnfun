@@ -67,6 +67,9 @@ function mergeProfile(local: ChildProfile, remote: ChildProfile): ChildProfile {
   const wonderShelfIds = Array.from(
     new Set([...local.wonderShelfIds, ...remote.wonderShelfIds])
   );
+  const completedQuestIds = Array.from(
+    new Set([...(local.completedQuestIds ?? []), ...(remote.completedQuestIds ?? [])])
+  );
 
   // Preserve monotonic marble and solve counts across offline devices
   const marbleCount = Math.max(local.marbleCount, remote.marbleCount);
@@ -90,6 +93,7 @@ function mergeProfile(local: ChildProfile, remote: ChildProfile): ChildProfile {
     marblesTowardCapsule: progressOwner.marblesTowardCapsule,
     nextCapsuleThreshold: progressOwner.nextCapsuleThreshold,
     wonderShelfIds,
+    completedQuestIds: completedQuestIds.length > 0 ? completedQuestIds : undefined,
     totalDeliberateSolves,
     createdAt: Math.min(local.createdAt, remote.createdAt),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),

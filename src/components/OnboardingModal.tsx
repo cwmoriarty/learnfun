@@ -206,8 +206,8 @@ export function OnboardingModal({
               }
             />
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--space-3)', alignItems: 'end' }}>
-            <div className="field-group">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'end' }}>
+            <div className="field-group" style={{ flex: '1 1 200px', minWidth: 0 }}>
               <label htmlFor="child-name-input" style={{ fontWeight: 500 }}>
                 Name or nickname
               </label>
@@ -250,7 +250,7 @@ export function OnboardingModal({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
                 gap: 6,
               }}
               role="group"

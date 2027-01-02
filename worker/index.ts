@@ -19,6 +19,7 @@ const MAX_BODY_BYTES = 2_000_000;
 const PASSCODE_DOMAIN_PEPPER = "learnfun-global-passcode-v1";
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_FAILS = 10;
+const REGISTER_RATE_LIMIT_MAX = 30;
 
 interface FamilySpaceRow {
   sync_id: string;
@@ -183,7 +184,12 @@ async function getClientIpHash(request: Request): Promise<string> {
   return sha256Hex(`learnfun-ip-rl::${rawIp}`);
 }
 
-async function isRateLimited(env: WorkerEnv, ipHash: string, now: number): Promise<boolean> {
+async function isRateLimited(
+  env: WorkerEnv,
+  ipHash: string,
+  now: number,
+  maxCount = RATE_LIMIT_MAX_FAILS
+): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT ip_hash, fail_count, window_start FROM passcode_rate_limits WHERE ip_hash = ?`
   )
@@ -191,10 +197,10 @@ async function isRateLimited(env: WorkerEnv, ipHash: string, now: number): Promi
     .first<RateLimitRow>();
   if (!row) return false;
   if (now - row.window_start > RATE_LIMIT_WINDOW_MS) return false;
-  return row.fail_count >= RATE_LIMIT_MAX_FAILS;
+  return row.fail_count >= maxCount;
 }
 
-async function recordFailedLogin(env: WorkerEnv, ipHash: string, now: number): Promise<void> {
+async function recordRateLimitHit(env: WorkerEnv, ipHash: string, now: number): Promise<void> {
   const row = await env.DB.prepare(
     `SELECT ip_hash, fail_count, window_start FROM passcode_rate_limits WHERE ip_hash = ?`
   )
@@ -215,12 +221,115 @@ async function recordFailedLogin(env: WorkerEnv, ipHash: string, now: number): P
       .bind(ipHash)
       .run();
   }
+
+  // Opportunistically prune expired rate-limit windows so the table stays bounded
+  const expiredBefore = now - RATE_LIMIT_WINDOW_MS * 2;
+  await env.DB.prepare(`DELETE FROM passcode_rate_limits WHERE window_start < ?`)
+    .bind(expiredBefore)
+    .run();
+}
+
+async function recordFailedLogin(env: WorkerEnv, ipHash: string, now: number): Promise<void> {
+  await recordRateLimitHit(env, ipHash, now);
 }
 
 async function clearFailedLogin(env: WorkerEnv, ipHash: string): Promise<void> {
   await env.DB.prepare(`DELETE FROM passcode_rate_limits WHERE ip_hash = ?`)
     .bind(ipHash)
     .run();
+}
+
+/**
+ * Hydrates append-only `trial_events` into a FamilySpace snapshot, reading newest first
+ * (DESC) so high-volume families never silently lose recent trials past the 2,000-row cap,
+ * and ignoring trials belonging to deleted profiles.
+ */
+async function hydrateDeltaTrials(
+  env: WorkerEnv,
+  syncId: string,
+  family: FamilySpace
+): Promise<FamilySpace> {
+  const deltaRows = await env.DB.prepare(
+    `SELECT trial_json FROM trial_events WHERE sync_id = ? ORDER BY timestamp DESC LIMIT 2000`
+  )
+    .bind(syncId)
+    .all<{ trial_json: string }>();
+
+  if (!deltaRows.results || deltaRows.results.length === 0) {
+    return family;
+  }
+
+  const aliveProfileIds = new Set(family.profiles.map((p) => p.id));
+  const trialMap = new Map<string, TrialRecord>();
+  for (const t of family.trials) {
+    if (aliveProfileIds.has(t.profileId)) {
+      trialMap.set(t.id, t);
+    }
+  }
+  for (const dr of deltaRows.results) {
+    try {
+      const parsedTrial = JSON.parse(dr.trial_json) as TrialRecord;
+      if (
+        parsedTrial &&
+        typeof parsedTrial.id === "string" &&
+        typeof parsedTrial.profileId === "string" &&
+        aliveProfileIds.has(parsedTrial.profileId) &&
+        !trialMap.has(parsedTrial.id)
+      ) {
+        trialMap.set(parsedTrial.id, parsedTrial);
+      }
+    } catch {
+      // Skip malformed delta row
+    }
+  }
+
+  return {
+    ...family,
+    trials: capTrialsFairly(
+      Array.from(trialMap.values()).sort((a, b) => a.timestamp - b.timestamp)
+    ),
+  };
+}
+
+/**
+ * Prunes `trial_events` rows that are either already folded into `family_spaces.payload_json`
+ * or belong to deleted child profiles (COPPA deletion compliance + bounded table growth).
+ */
+async function pruneFoldedAndDeletedTrials(
+  env: WorkerEnv,
+  syncId: string,
+  family: FamilySpace
+): Promise<void> {
+  const aliveProfileIds = new Set(family.profiles.map((p) => p.id));
+  if (aliveProfileIds.size === 0) {
+    await env.DB.prepare(`DELETE FROM trial_events WHERE sync_id = ?`).bind(syncId).run();
+    return;
+  }
+
+  const foldedTrialIds = new Set(family.trials.map((t) => t.id));
+  const existing = await env.DB.prepare(
+    `SELECT trial_id, profile_id FROM trial_events WHERE sync_id = ? LIMIT 2500`
+  )
+    .bind(syncId)
+    .all<{ trial_id: string; profile_id: string }>();
+
+  const toDelete: string[] = [];
+  for (const r of existing.results ?? []) {
+    if (!aliveProfileIds.has(r.profile_id) || foldedTrialIds.has(r.trial_id)) {
+      toDelete.push(r.trial_id);
+    }
+  }
+
+  const CHUNK = 50;
+  for (let i = 0; i < toDelete.length; i += CHUNK) {
+    const batch = toDelete.slice(i, i + CHUNK);
+    const placeholders = batch.map(() => "?").join(", ");
+    await env.DB.prepare(
+      `DELETE FROM trial_events WHERE sync_id = ? AND trial_id IN (${placeholders})`
+    )
+      .bind(syncId, ...batch)
+      .run();
+  }
 }
 
 /**
@@ -399,9 +508,23 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   }
 
   // =========================================================================
-  // Central 4-picture passcode registration (creates or updates cloud family)
+  // Central picture passcode registration (creates or updates cloud family)
   // =========================================================================
   if (path === "/api/passcode/register" && request.method === "POST") {
+    const now = Date.now();
+    const regIpHash = `reg::${await getClientIpHash(request)}`;
+    if (await isRateLimited(env, regIpHash, now, REGISTER_RATE_LIMIT_MAX)) {
+      return jsonResponse(
+        request,
+        {
+          ok: false,
+          reason: "rate_limited",
+          error: "Too many new accounts right now. Wait a few minutes and try again.",
+        },
+        429
+      );
+    }
+
     const body = await readBoundedJson(request);
     if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
 
@@ -420,17 +543,16 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
     }
 
     const { forwardHash, reverseHash } = await hashGlobalPasscodePair(seqCheck.sequence);
-    const now = Date.now();
     const rawBearer = extractBearerCode(request);
 
-    // Case A: Family already has a cloud sync code -> authenticate, merge, update passcode atomically
+    // Case A: Family already has a cloud sync code -> authenticate, merge, update passcode with optimistic lock
     if (rawBearer) {
       const creds = await deriveSyncCredentials(rawBearer);
       if (!creds) {
         return jsonResponse(request, { ok: false, error: "Invalid Family Sync Code format." }, 400);
       }
 
-      const row = await env.DB.prepare(
+      let currentRow = await env.DB.prepare(
         `SELECT sync_id, auth_hash, family_id, revision, plan, payload_json, profile_count, trial_count, created_at, updated_at
          FROM family_spaces
          WHERE sync_id = ?`
@@ -438,8 +560,8 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         .bind(creds.syncId)
         .first<FamilySpaceRow>();
 
-      if (row) {
-        const validAuth = await timingSafeHexEqual(creds.authHash, row.auth_hash);
+      if (currentRow) {
+        const validAuth = await timingSafeHexEqual(creds.authHash, currentRow.auth_hash);
         if (!validAuth) {
           return jsonResponse(request, { ok: false, error: "Unauthorized." }, 401);
         }
@@ -453,6 +575,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
           .first<{ sync_id: string; profile_id: string }>();
 
         if (conflict && (conflict.sync_id !== creds.syncId || conflict.profile_id !== profileId)) {
+          await recordRateLimitHit(env, regIpHash, now);
           return jsonResponse(
             request,
             {
@@ -464,30 +587,24 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
           );
         }
 
-        const storedParsed = importFamilyJson(row.payload_json);
-        const merged = storedParsed.ok
-          ? stripSyncSecretsForCloud(mergeFamilySpaces(validated.family, storedParsed.family))
-          : validated.family;
-        const nextUpdatedAt = Math.max(now, merged.updatedAt);
-        const finalFamily: FamilySpace = { ...merged, updatedAt: nextUpdatedAt };
-        const nextRevision = row.revision + 1;
-        const payloadJson = JSON.stringify(finalFamily);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (!currentRow) break;
+          const storedParsed = importFamilyJson(currentRow.payload_json);
+          const merged = storedParsed.ok
+            ? stripSyncSecretsForCloud(mergeFamilySpaces(validated.family, storedParsed.family))
+            : validated.family;
+          const hydrated = await hydrateDeltaTrials(env, creds.syncId, merged);
+          const nextUpdatedAt = Math.max(now, hydrated.updatedAt);
+          const finalFamily: FamilySpace = { ...hydrated, updatedAt: nextUpdatedAt };
+          const nextRevision = currentRow.revision + 1;
+          const payloadJson = JSON.stringify(finalFamily);
 
-        try {
-          await env.DB.batch([
-            env.DB.prepare(
-              `DELETE FROM passcode_registry WHERE sync_id = ? AND profile_id = ?`
-            ).bind(creds.syncId, profileId),
-            env.DB.prepare(
-              `INSERT INTO passcode_registry
-               (forward_hash, reverse_hash, sync_id, sync_code, profile_id, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`
-            ).bind(forwardHash, reverseHash, creds.syncId, creds.formatted, profileId, now, now),
-            env.DB.prepare(
-              `UPDATE family_spaces
-               SET family_id = ?, revision = ?, plan = ?, payload_json = ?, profile_count = ?, trial_count = ?, updated_at = ?
-               WHERE sync_id = ?`
-            ).bind(
+          const updateResult = await env.DB.prepare(
+            `UPDATE family_spaces
+             SET family_id = ?, revision = ?, plan = ?, payload_json = ?, profile_count = ?, trial_count = ?, updated_at = ?
+             WHERE sync_id = ? AND revision = ?`
+          )
+            .bind(
               finalFamily.id,
               nextRevision,
               finalFamily.plan,
@@ -495,41 +612,69 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
               finalFamily.profiles.length,
               finalFamily.trials.length,
               nextUpdatedAt,
-              creds.syncId
-            ),
-          ]);
-        } catch (err) {
-          if (isUniqueConstraintError(err)) {
-            return jsonResponse(
-              request,
-              {
-                ok: false,
-                reason: "taken",
-                error: "Another player already picked those pictures. Swap one picture to make it yours.",
-              },
-              409
+              creds.syncId,
+              currentRow.revision
+            )
+            .run();
+
+          if ((updateResult.meta?.changes ?? 0) > 0) {
+            try {
+              await env.DB.batch([
+                env.DB.prepare(
+                  `DELETE FROM passcode_registry WHERE sync_id = ? AND profile_id = ?`
+                ).bind(creds.syncId, profileId),
+                env.DB.prepare(
+                  `INSERT INTO passcode_registry
+                   (forward_hash, reverse_hash, sync_id, sync_code, profile_id, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)`
+                ).bind(forwardHash, reverseHash, creds.syncId, creds.formatted, profileId, now, now),
+              ]);
+            } catch (err) {
+              if (isUniqueConstraintError(err)) {
+                return jsonResponse(
+                  request,
+                  {
+                    ok: false,
+                    reason: "taken",
+                    error: "Another player already picked those pictures. Swap one picture to make it yours.",
+                  },
+                  409
+                );
+              }
+              throw err;
+            }
+
+            await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, finalFamily, now);
+            await pruneFoldedAndDeletedTrials(env, creds.syncId, finalFamily);
+            await recordRateLimitHit(env, regIpHash, now);
+
+            console.log(
+              JSON.stringify({
+                event: "passcode_register_existing",
+                revision: nextRevision,
+                profiles: finalFamily.profiles.length,
+              })
             );
+
+            return jsonResponse(request, {
+              ok: true,
+              syncCode: creds.formatted,
+              revision: nextRevision,
+              updatedAt: nextUpdatedAt,
+              family: finalFamily,
+            });
           }
-          throw err;
+
+          currentRow = await env.DB.prepare(
+            `SELECT sync_id, auth_hash, family_id, revision, plan, payload_json, profile_count, trial_count, created_at, updated_at
+             FROM family_spaces
+             WHERE sync_id = ?`
+          )
+            .bind(creds.syncId)
+            .first<FamilySpaceRow>();
         }
 
-        await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, finalFamily, now);
-
-        console.log(
-          JSON.stringify({
-            event: "passcode_register_existing",
-            revision: nextRevision,
-            profiles: finalFamily.profiles.length,
-          })
-        );
-
-        return jsonResponse(request, {
-          ok: true,
-          syncCode: creds.formatted,
-          revision: nextRevision,
-          updatedAt: nextUpdatedAt,
-          family: finalFamily,
-        });
+        return jsonResponse(request, { ok: false, error: "Sync conflict — please try again." }, 409);
       }
       // If bearer sync space was deleted remotely, fall through to create a fresh cloud space
     }
@@ -544,6 +689,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       .first<{ profile_id: string }>();
 
     if (conflict) {
+      await recordRateLimitHit(env, regIpHash, now);
       return jsonResponse(
         request,
         {
@@ -606,6 +752,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
     }
 
     await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, cleanFamily, now);
+    await recordRateLimitHit(env, regIpHash, now);
 
     console.log(
       JSON.stringify({
@@ -698,7 +845,11 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       return jsonResponse(request, { ok: false, error: "Stored cloud data could not be read." }, 500);
     }
 
-    const cleanFamily = stripSyncSecretsForCloud(parsed.family);
+    const cleanFamily = await hydrateDeltaTrials(
+      env,
+      regRow.sync_id,
+      stripSyncSecretsForCloud(parsed.family)
+    );
     const matchedProfile = cleanFamily.profiles.find((p) => p.id === regRow.profile_id);
     if (!matchedProfile) {
       await env.DB.prepare(`DELETE FROM passcode_registry WHERE forward_hash = ?`)
@@ -837,32 +988,11 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       if (!parsed.ok) {
         return jsonResponse(request, { ok: false, error: "Stored cloud data could not be read." }, 500);
       }
-      const clean = stripSyncSecretsForCloud(parsed.family);
-
-      // Hydrate any append-only trial_events not yet folded into payload_json
-      const deltaRows = await env.DB.prepare(
-        `SELECT trial_json FROM trial_events WHERE sync_id = ? ORDER BY timestamp ASC LIMIT 2000`
-      )
-        .bind(creds.syncId)
-        .all<{ trial_json: string }>();
-
-      if (deltaRows.results && deltaRows.results.length > 0) {
-        const trialMap = new Map<string, TrialRecord>();
-        for (const t of clean.trials) trialMap.set(t.id, t);
-        for (const dr of deltaRows.results) {
-          try {
-            const parsedTrial = JSON.parse(dr.trial_json) as TrialRecord;
-            if (parsedTrial && typeof parsedTrial.id === "string" && !trialMap.has(parsedTrial.id)) {
-              trialMap.set(parsedTrial.id, parsedTrial);
-            }
-          } catch {
-            // Skip malformed row
-          }
-        }
-        clean.trials = capTrialsFairly(
-          Array.from(trialMap.values()).sort((a, b) => a.timestamp - b.timestamp)
-        );
-      }
+      const clean = await hydrateDeltaTrials(
+        env,
+        creds.syncId,
+        stripSyncSecretsForCloud(parsed.family)
+      );
 
       console.log(
         JSON.stringify({
@@ -954,10 +1084,11 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         const merged = storedParsed.ok
           ? stripSyncSecretsForCloud(mergeFamilySpaces(incoming.family, storedParsed.family))
           : incoming.family;
+        const hydrated = await hydrateDeltaTrials(env, creds.syncId, merged);
 
         const now = Date.now();
-        const nextUpdatedAt = Math.max(now, merged.updatedAt);
-        const finalFamily: FamilySpace = { ...merged, updatedAt: nextUpdatedAt };
+        const nextUpdatedAt = Math.max(now, hydrated.updatedAt);
+        const finalFamily: FamilySpace = { ...hydrated, updatedAt: nextUpdatedAt };
         const nextRevision = currentRow.revision + 1;
         const payloadJson = JSON.stringify(finalFamily);
 
@@ -981,6 +1112,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
 
         if ((updateResult.meta?.changes ?? 0) > 0) {
           await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, finalFamily, now);
+          await pruneFoldedAndDeletedTrials(env, creds.syncId, finalFamily);
 
           console.log(
             JSON.stringify({

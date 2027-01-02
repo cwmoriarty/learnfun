@@ -1,7 +1,7 @@
 import { WonderMiniatureArt } from './Icons';
 import { ModalDialog } from './ModalDialog';
 import { KawaiiGuideBubble } from './KawaiiGuide';
-import type { WonderItem } from '../engine/wonderShelf';
+import { WONDER_ITEMS, type WonderItem } from '../engine/wonderShelf';
 import type { ThemeId } from '../types/models';
 
 interface ProgressVesselProps {
@@ -13,8 +13,7 @@ interface ProgressVesselProps {
 }
 
 /**
- * learnfun's marble jar that fills on deliberate (non-guessed) solves.
- * strictly on deliberate (non-guessed) solves.
+ * learnfun's marble jar that fills strictly on deliberate (non-guessed) solves.
  */
 export function ProgressVessel({
   marbleCount,
@@ -23,7 +22,8 @@ export function ProgressVessel({
   shelfCount,
   onOpenShelf,
 }: ProgressVesselProps) {
-  const filledCount = Math.min(threshold, towardCapsule);
+  const allCollected = shelfCount >= WONDER_ITEMS.length;
+  const filledCount = allCollected ? Math.min(8, Math.max(5, threshold)) : Math.min(threshold, towardCapsule);
   const marbleColors = [
     'var(--accent)',
     'var(--piece-yellow)',
@@ -132,7 +132,9 @@ export function ProgressVessel({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
         <div style={{ fontWeight: 600, fontSize: '1.02rem' }}>Marble jar</div>
         <div className="tabular" style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
-          {filledCount} of {threshold} to a new toy
+          {allCollected
+            ? `${marbleCount} total marbles · Full shelf`
+            : `${filledCount} of ${threshold} to a new toy`}
         </div>
         <div style={{ marginTop: '4px' }}>
           <button
@@ -141,7 +143,7 @@ export function ProgressVessel({
             style={{ minHeight: 38, paddingInline: 14, fontSize: '0.9rem' }}
             onClick={onOpenShelf}
           >
-            Toy shelf ({shelfCount})
+            Toy shelf ({shelfCount}/{WONDER_ITEMS.length})
           </button>
         </div>
       </div>

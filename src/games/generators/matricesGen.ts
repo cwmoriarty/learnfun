@@ -34,7 +34,7 @@ export function cellKey(c: MatrixCellSpec): string {
 
 export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPuzzle {
   const rng = mulberry32(seed * 7919 + difficulty * 31);
-  const size: 2 | 3 = difficulty <= 5 ? 2 : 3;
+  const size: 2 | 3 = difficulty <= 4 ? 2 : 3;
   const shapes = shuffleSeeded(rng, SHAPES);
   const colors = shuffleSeeded(rng, COLORS);
   const fills = shuffleSeeded(rng, FILLS);
@@ -62,10 +62,10 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
         }
       }
       ruleSummary = 'Each row shares one shape; each column shares one color.';
-    } else if (difficulty <= 4) {
-      // Row = shape & fill, Column = color & count (1 vs 2)
+    } else {
+      // Tier 3-4: Row = shape & fill, Column = color & count (1 vs 2)
       variesFill = true;
-      variesCount = true;
+      variesCount = difficulty >= 4;
       const rowShapes = [shapes[0], shapes[1]];
       const rowFills: MatrixFill[] = [fills[0], fills[1]];
       const colColors = [colors[0], colors[1]];
@@ -75,39 +75,37 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
             shape: rowShapes[r],
             color: colColors[c],
             fill: rowFills[r],
-            count: (c + 1) as 1 | 2,
+            count: variesCount ? ((c + 1) as 1 | 2) : 1,
             rotation: 0,
           });
         }
       }
-      ruleSummary = 'Rows match shape and fill; columns match color and count.';
-    } else {
-      // Diagonal color match + unmistakable 90° rotation using directional triangles
-      variesFill = true;
-      variesCount = true;
-      variesRotation = true;
-      const colColors = [colors[0], colors[1]];
-      for (let r = 0; r < 2; r++) {
-        for (let c = 0; c < 2; c++) {
-          grid.push({
-            shape: 'triangle',
-            color: colColors[(r + c) % 2],
-            fill: fills[c],
-            count: (r + 1) as 1 | 2,
-            rotation: (((r + c) * 90) % 360) as 0 | 90 | 180 | 270,
-          });
-        }
-      }
-      ruleSummary = 'Count follows rows, fill follows columns, color swaps diagonally, and triangles turn 90°.';
+      ruleSummary = variesCount
+        ? 'Rows match shape and fill; columns match color and count.'
+        : 'Rows match shape and fill; columns match color.';
     }
   } else {
-    // 3x3 Raven's Progressive Matrices — distribution-of-three (Latin square) + progressive rules
+    // 3x3 Raven's Progressive Matrices — strictly monotonic from Tier 5 -> Tier 10
     const s3 = shapes.slice(0, 3);
     const c3 = colors.slice(0, 3);
     const f3 = fills.slice(0, 3);
 
-    if (difficulty <= 7) {
-      // Distribution-of-three on shape & color
+    if (difficulty === 5) {
+      // Gentle 3x3 entry: each row shares one shape, each column shares one color (solid fill)
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          grid.push({
+            shape: s3[r],
+            color: c3[c],
+            fill: 'solid',
+            count: 1,
+            rotation: 0,
+          });
+        }
+      }
+      ruleSummary = 'Each row shares one shape; each column shares one color.';
+    } else if (difficulty <= 7) {
+      // Distribution-of-three on shape & color (Latin square)
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 3; c++) {
           grid.push({
@@ -138,7 +136,6 @@ export function generateMatrixPuzzle(difficulty: number, seed: number): MatrixPu
       ruleSummary = 'Shapes and colors appear once per row; fill matches the row; count grows 1, 2, 3 across.';
     } else {
       // Full Raven's 4-attribute Latin square: shape, color, fill, AND count all appear once per row & column
-      // Zero invisible rotations on symmetric shapes!
       variesFill = true;
       variesCount = true;
       for (let r = 0; r < 3; r++) {

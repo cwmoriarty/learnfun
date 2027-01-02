@@ -23,10 +23,13 @@ import {
 } from './adaptive';
 import {
   analyzeChildProfile,
+  computeHomogeneousExGaussian,
   estimateExGaussianProxy,
   formatClinicianEvaluationReport,
   formatClinicianSummaryText,
 } from './psychometrics';
+import { WONDER_ITEMS, pickNextWonderItem } from './wonderShelf';
+import { generateMatrixPuzzle } from '../games/generators/matricesGen';
 import { scrubErrorMessage } from './observability';
 import {
   ADVENTURE_WORLDS,
@@ -653,5 +656,134 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
     expect(md).toContain('Normative Scope & Limitation Disclosure');
     expect(md).toContain('Expert Reviewer Evaluation Rubric');
     expect(md).toContain('Feelings & Perspective');
+  });
+
+  it('prevents cross-game RT pooling bias in Ex-Gaussian IIV, tracks SEL metrics, preserves 30 toys & Co-Play quests', () => {
+    const fam = createInitialFamilySpace();
+    const youngChild = createChildProfile({
+      name: 'Rowan',
+      avatarId: 'dragon',
+      age: 5,
+      pictureSequence: ['an_dino', 'fd_pizza', 'vh_rocket', 'lt_r', 'cl_cape'],
+      familySalt: fam.id,
+    });
+    // Pre-readers (ages 4-6) start with calm voice cues enabled by default
+    expect(youngChild.settings.voiceNarration).toBe(true);
+    youngChild.completedQuestIds = ['meadow:0'];
+    fam.profiles.push(youngChild);
+
+    // Steady ~650ms Flanker trials mixed with steady ~24,000ms Sudoku trials MUST NOT trigger false ADHD lapse flag!
+    const mixedSteadyTrials: TrialRecord[] = [];
+    for (let i = 0; i < 6; i++) {
+      mixedSteadyTrials.push({
+        id: `fl_${i}`,
+        profileId: youngChild.id,
+        sessionId: 's_mix',
+        sessionMinute: 1,
+        gameId: 'flanker',
+        domain: 'inhibitory_control',
+        difficulty: 3,
+        correct: true,
+        rtMs: 620 + (i % 3) * 35,
+        firstMoveMs: 620 + (i % 3) * 35,
+        attempts: 1,
+        hintsUsed: 0,
+        guessClass: 'deliberate',
+        errorType: 'none',
+        timestamp: 1000 + i * 10,
+      });
+      mixedSteadyTrials.push({
+        id: `su_${i}`,
+        profileId: youngChild.id,
+        sessionId: 's_mix',
+        sessionMinute: 3,
+        gameId: 'sudoku',
+        domain: 'fluid_reasoning',
+        difficulty: 4,
+        correct: true,
+        rtMs: 23_000 + (i % 3) * 900,
+        firstMoveMs: 3200,
+        attempts: 1,
+        hintsUsed: 0,
+        guessClass: 'deliberate',
+        errorType: 'none',
+        timestamp: 2000 + i * 10,
+      });
+    }
+    // Add SEL trials (interoception + regulation + ToM)
+    mixedSteadyTrials.push(
+      {
+        id: 'sel_1',
+        profileId: youngChild.id,
+        sessionId: 's_mix',
+        sessionMinute: 4,
+        gameId: 'feelings',
+        domain: 'social_emotional',
+        difficulty: 3,
+        correct: true,
+        rtMs: 4200,
+        firstMoveMs: 4200,
+        attempts: 1,
+        hintsUsed: 0,
+        guessClass: 'deliberate',
+        errorType: 'none',
+        meta: { category: 'interoception' },
+        timestamp: 3000,
+      },
+      {
+        id: 'sel_2',
+        profileId: youngChild.id,
+        sessionId: 's_mix',
+        sessionMinute: 5,
+        gameId: 'perspective',
+        domain: 'social_emotional',
+        difficulty: 5,
+        correct: true,
+        rtMs: 5100,
+        firstMoveMs: 5100,
+        attempts: 1,
+        hintsUsed: 0,
+        guessClass: 'deliberate',
+        errorType: 'none',
+        meta: { tomStage: 'false_belief' },
+        timestamp: 3100,
+      }
+    );
+
+    const eg = computeHomogeneousExGaussian(mixedSteadyTrials);
+    expect(eg.basis).toBe('normalized_effortful');
+    expect(eg.interpretation).toBe('steady');
+    expect(eg.iivCvPct).toBeLessThan(20);
+
+    const report = analyzeChildProfile(youngChild, mixedSteadyTrials);
+    expect(report.flags.some((f) => f.id === 'rt_variability')).toBe(false);
+    expect(report.clinicalMetrics.selInteroceptionPct).toBe(100);
+    expect(report.clinicalMetrics.selTheoryOfMindPct).toBe(100);
+    expect(report.clinicalMetrics.selHighestToMStage).toBe('False Belief');
+
+    // Wonder Shelf expanded cleanly to 30 toys while keeping all 18 original IDs intact
+    expect(WONDER_ITEMS).toHaveLength(30);
+    expect(WONDER_ITEMS.slice(0, 3).map((w) => w.id)).toEqual(['top', 'crane', 'pendulum']);
+    expect(pickNextWonderItem(WONDER_ITEMS.map((w) => w.id), 42)).toBeNull();
+
+    // completedQuestIds survives backup export/import & merge union
+    const restored = importFamilyJson(exportFamilyJson(fam));
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.family.profiles[0].completedQuestIds).toEqual(['meadow:0']);
+      const secondCopy = {
+        ...restored.family,
+        profiles: [
+          { ...restored.family.profiles[0], completedQuestIds: ['meadow:1'], updatedAt: Date.now() + 10 },
+        ],
+      };
+      const merged = mergeFamilySpaces(restored.family, secondCopy);
+      expect(merged.profiles[0].completedQuestIds?.sort()).toEqual(['meadow:0', 'meadow:1']);
+    }
+
+    // Matrix difficulty progression is strictly monotonic: 2x2 for tiers 1-4, 3x3 for tiers 5-10
+    expect(generateMatrixPuzzle(4, 17).size).toBe(2);
+    expect(generateMatrixPuzzle(5, 17).size).toBe(3);
+    expect(generateMatrixPuzzle(10, 17).size).toBe(3);
   });
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../../engine/audio';
 
 type DrawTool = 'crayon' | 'marker' | 'brush' | 'stamp' | 'eraser';
-type StampKind = 'star' | 'heart' | 'flower' | 'cloud' | 'sun' | 'butterfly';
+type StampKind = 'star' | 'heart' | 'flower' | 'cloud' | 'sun' | 'butterfly' | 'crystal' | 'wave';
 type PaperKind = 'cream' | 'sky' | 'chalk';
 
 const COLORS = [
@@ -30,6 +30,8 @@ const STAMPS: Array<{ id: StampKind; label: string }> = [
   { id: 'cloud', label: 'Cloud' },
   { id: 'sun', label: 'Sun' },
   { id: 'butterfly', label: 'Butterfly' },
+  { id: 'crystal', label: 'Crystal' },
+  { id: 'wave', label: 'Wave' },
 ];
 
 const CANVAS_W = 820;
@@ -135,6 +137,28 @@ function drawStamp(
     ctx.beginPath();
     ctx.ellipse(0, 0.05 * r, r * 0.12, r * 0.46, 0, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'crystal') {
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.95);
+    ctx.lineTo(r * 0.56, -r * 0.15);
+    ctx.lineTo(r * 0.32, r * 0.85);
+    ctx.lineTo(-r * 0.32, r * 0.85);
+    ctx.lineTo(-r * 0.56, -r * 0.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.95);
+    ctx.lineTo(0, r * 0.85);
+    ctx.stroke();
+  } else if (kind === 'wave') {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.95, r * 0.4);
+    ctx.quadraticCurveTo(-r * 0.45, -r * 0.65, r * 0.15, -r * 0.25);
+    ctx.quadraticCurveTo(r * 0.65, -r * 0.75, r * 0.95, r * 0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 
   ctx.restore();
@@ -433,17 +457,19 @@ export function DrawingPad() {
         </div>
       </div>
 
-      <canvas
-        ref={canvasRef}
-        width={CANVAS_W}
-        height={CANVAS_H}
-        className="canvas-stage drawing-pad-canvas"
-        aria-label="Drawing pad canvas"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-      />
+      <div className="drawing-pad-canvas-wrap">
+        <canvas
+          ref={canvasRef}
+          width={CANVAS_W}
+          height={CANVAS_H}
+          className="canvas-stage drawing-pad-canvas"
+          aria-label="Drawing pad canvas"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+        />
+      </div>
     </div>
   );
 }

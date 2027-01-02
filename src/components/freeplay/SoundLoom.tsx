@@ -115,13 +115,25 @@ export function SoundLoom() {
     }
   };
 
+  const releaseMicStream = () => {
+    stopRecording();
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setRecordingRow(null);
+  };
+
   useEffect(() => {
     return () => {
-      stopRecording();
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+      releaseMicStream();
     };
   }, []);
+
+  // Immediately turn off the OS microphone indicator when switching away from SK-1 mode
+  useEffect(() => {
+    if (timbre !== 'sk1') {
+      releaseMicStream();
+    }
+  }, [timbre]);
 
   const playNoteAtRow = (r: number, overrideTimbre?: LoomTimbre) => {
     const activeTimbre = overrideTimbre ?? timbreRef.current;

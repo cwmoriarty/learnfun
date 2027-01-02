@@ -84,6 +84,10 @@ export function MastermindGame({
 
   const placeSymbol = (symId: string) => {
     if (done) return;
+    if (!puzzle.allowRepeats && draft.includes(symId)) {
+      soundEngine.playNeutralTryAgain();
+      return;
+    }
     const emptyIdx = draft.indexOf(null);
     if (emptyIdx === -1) return;
     if (firstMoveRef.current === null) {
@@ -240,83 +244,87 @@ export function MastermindGame({
           </div>
         </div>
 
-        {history.map((row, rIdx) => (
-          <div
-            key={rIdx}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-              paddingBlock: 4,
-            }}
-          >
-            <div style={{ display: 'flex', gap: 6 }}>
-              {row.guess.map((id, i) => (
-                <div
-                  key={i}
-                  style={{
-                    width: 50,
-                    height: 50,
-                    borderRadius: 'var(--radius-control)',
-                    background: 'var(--surface)',
-                    border: '1px solid var(--border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <CodeToken symbol={symById[id]} size={36} />
+        {history.length > 0 && (
+          <div className="mastermind-history-scroll">
+            {history.map((row, rIdx) => (
+              <div
+                key={rIdx}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 'var(--space-2)',
+                  paddingBlock: 4,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {row.guess.map((id, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 'var(--radius-control)',
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <CodeToken symbol={symById[id]} size={32} />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            <div
-              style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-              role="img"
-              aria-label={`${row.feedback.exact} exact, ${row.feedback.misplaced} right piece wrong spot`}
-            >
-              {Array.from({ length: row.feedback.exact }).map((_, i) => (
-                <span
-                  key={`e-${i}`}
-                  style={{
-                    width: 15,
-                    height: 15,
-                    borderRadius: '50%',
-                    background: 'var(--accent)',
-                    display: 'inline-block',
-                  }}
-                />
-              ))}
-              {Array.from({ length: row.feedback.misplaced }).map((_, i) => (
-                <span
-                  key={`m-${i}`}
-                  style={{
-                    width: 15,
-                    height: 15,
-                    borderRadius: '50%',
-                    border: '2.5px solid var(--ink)',
-                    display: 'inline-block',
-                  }}
-                />
-              ))}
-              {Array.from({
-                length: puzzle.slots - row.feedback.exact - row.feedback.misplaced,
-              }).map((_, i) => (
-                <span
-                  key={`n-${i}`}
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: 'var(--border)',
-                    display: 'inline-block',
-                  }}
-                />
-              ))}
-            </div>
+                <div
+                  style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                  role="img"
+                  aria-label={`${row.feedback.exact} exact, ${row.feedback.misplaced} right piece wrong spot`}
+                >
+                  {Array.from({ length: row.feedback.exact }).map((_, i) => (
+                    <span
+                      key={`e-${i}`}
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: '50%',
+                        background: 'var(--accent)',
+                        display: 'inline-block',
+                      }}
+                    />
+                  ))}
+                  {Array.from({ length: row.feedback.misplaced }).map((_, i) => (
+                    <span
+                      key={`m-${i}`}
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: '50%',
+                        border: '2.5px solid var(--ink)',
+                        display: 'inline-block',
+                      }}
+                    />
+                  ))}
+                  {Array.from({
+                    length: puzzle.slots - row.feedback.exact - row.feedback.misplaced,
+                  }).map((_, i) => (
+                    <span
+                      key={`n-${i}`}
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: 'var(--border)',
+                        display: 'inline-block',
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
 
         {/* Current Draft Row — wraps cleanly on 375px phones */}
         {!done && (
@@ -379,13 +387,14 @@ export function MastermindGame({
               <button
                 key={sym.id}
                 type="button"
+                disabled={alreadyUsed}
                 onClick={() => placeSymbol(sym.id)}
                 aria-label={`Place ${sym.label}${alreadyUsed ? ' (already in this row)' : ''}`}
                 style={{
-                  width: 68,
-                  height: 68,
+                  width: 64,
+                  height: 64,
                   padding: 0,
-                  opacity: alreadyUsed ? 0.55 : 1,
+                  opacity: alreadyUsed ? 0.42 : 1,
                   borderStyle: alreadyUsed ? 'dashed' : 'solid',
                 }}
               >

@@ -143,7 +143,11 @@ export function MatricesGame({
     setAttempts(nextAttempts);
 
     if (idx === puzzle.answerIndex) {
-      soundEngine.playSuccess();
+      if (nextAttempts === 1) {
+        soundEngine.playSuccess();
+      } else {
+        soundEngine.playStep(2);
+      }
       setSolved(true);
       doneTimerRef.current = window.setTimeout(() => {
         onComplete({
@@ -196,6 +200,21 @@ export function MatricesGame({
       }
     }
   };
+
+  // Keyboard shortcuts 1-6 for picking matrix choices
+  useEffect(() => {
+    if (solved || revealedWhy) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const n = Number.parseInt(e.key, 10);
+      if (n >= 1 && n <= puzzle.choices.length) {
+        e.preventDefault();
+        handlePick(n - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solved, revealedWhy, puzzle.choices.length, wrongChoices, attempts]);
 
   // At hintLevel >= 2, gently narrow down 2 distractors
   const dimmedByHint = useMemo(() => {

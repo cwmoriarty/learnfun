@@ -453,16 +453,16 @@ export function ParentDashboard({
               <figure style={{ margin: 0 }}>
                 <svg
                   width="100%"
-                  viewBox="0 0 540 270"
+                  viewBox="0 0 560 306"
                   role="img"
-                  aria-label="Horizontal bar chart comparing seven cognitive domain scores against age baseline"
+                  aria-label="Horizontal bar chart comparing eight cognitive and social-emotional domain scores against age baseline"
                 >
                   {[25, 50, 75, 100].map((v) => {
-                    const x = 160 + (v / 100) * 340;
+                    const x = 182 + (v / 100) * 332;
                     return (
                       <g key={v}>
-                        <line x1={x} y1="12" x2={x} y2="245" stroke="var(--border)" strokeWidth="1" />
-                        <text x={x} y="262" textAnchor="middle" fontSize="11" fill="var(--ink-muted)" className="mono">
+                        <line x1={x} y1="12" x2={x} y2="278" stroke="var(--border)" strokeWidth="1" />
+                        <text x={x} y="296" textAnchor="middle" fontSize="11" fill="var(--ink-muted)" className="mono">
                           {v}
                         </text>
                       </g>
@@ -470,10 +470,10 @@ export function ParentDashboard({
                   })}
 
                   <line
-                    x1={160 + (report.expectedForAge / 100) * 340}
+                    x1={182 + (report.expectedForAge / 100) * 332}
                     y1="8"
-                    x2={160 + (report.expectedForAge / 100) * 340}
-                    y2="248"
+                    x2={182 + (report.expectedForAge / 100) * 332}
+                    y2="280"
                     stroke="var(--ink-secondary)"
                     strokeWidth="1.6"
                     strokeDasharray="4 4"
@@ -481,23 +481,23 @@ export function ParentDashboard({
 
                   {report.domains.map((d, i) => {
                     const y = 20 + i * 32;
-                    const barW = Math.max(6, (d.rating / 100) * 340);
+                    const barW = Math.max(6, (d.rating / 100) * 332);
                     const isAbove = d.deltaFromAge >= 10;
                     const isBelow = d.deltaFromAge <= -10;
                     return (
                       <g key={d.domain}>
-                        <text x="150" y={y + 15} textAnchor="end" fontSize="12.5" fill="var(--ink)">
+                        <text x="172" y={y + 15} textAnchor="end" fontSize="12.5" fill="var(--ink)">
                           {d.label}
                         </text>
                         <rect
-                          x="160"
+                          x="182"
                           y={y + 3}
                           width={barW}
                           height="16"
                           rx="4"
                           fill={isAbove ? 'var(--accent)' : isBelow ? 'var(--warn)' : 'var(--piece-blue)'}
                         />
-                        <text x={166 + barW} y={y + 15} fontSize="12" fill="var(--ink-secondary)" className="mono">
+                        <text x={188 + barW} y={y + 15} fontSize="12" fill="var(--ink-secondary)" className="mono">
                           {d.rating}
                         </text>
                       </g>
@@ -505,7 +505,7 @@ export function ParentDashboard({
                   })}
                 </svg>
                 <figcaption className="visually-hidden">
-                  Seven cognitive domains compared against age {profile.age} baseline {report.expectedForAge}.
+                  Eight cognitive and social-emotional domains compared against age {profile.age} baseline {report.expectedForAge}.
                 </figcaption>
               </figure>
             </div>
@@ -888,8 +888,8 @@ export function ParentDashboard({
               </span>
               <span className="stat-sub">
                 {report.exGaussian.sampleSize >= 10
-                  ? `n = ${report.exGaussian.sampleSize} effortful trials`
-                  : `Needs 10+ effortful trials (${report.exGaussian.sampleSize}/10)`}
+                  ? `n = ${report.exGaussian.sampleSize} · ${report.exGaussian.basis === 'speeded_tasks' ? 'speeded tasks' : 'task-normalized'}`
+                  : `Needs 10+ homogeneous trials (${report.exGaussian.sampleSize}/10)`}
               </span>
             </div>
             <div className="stat-card">
@@ -924,6 +924,45 @@ export function ParentDashboard({
                       ? 'Steady pacing'
                       : 'Gathering baseline'}
               </span>
+            </div>
+          </div>
+
+          {/* SEL Clinical Dissociations (Interoception, Regulation & Theory of Mind) */}
+          <div className="card">
+            <h2 style={{ marginBottom: 'var(--space-2)' }}>Social-Emotional & Perspective Sub-Metrics</h2>
+            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.86rem', marginBottom: 'var(--space-3)' }}>
+              {report.exGaussian.basisLabel}. SEL percentages reflect first-try accuracy before exploratory retry feedback.
+            </p>
+            <div className="stat-row">
+              <div className="stat-card" style={{ background: 'var(--surface)' }}>
+                <span className="stat-label">Interoception (Body Clues)</span>
+                <span className="stat-value" style={{ fontSize: '1.2rem' }}>
+                  {report.clinicalMetrics.selInteroceptionPct !== null
+                    ? `${report.clinicalMetrics.selInteroceptionPct}%`
+                    : '—'}
+                </span>
+                <span className="stat-sub">Body & Storm</span>
+              </div>
+              <div className="stat-card" style={{ background: 'var(--surface)' }}>
+                <span className="stat-label">Regulation & Repair</span>
+                <span className="stat-value" style={{ fontSize: '1.2rem' }}>
+                  {report.clinicalMetrics.selRegulationPct !== null
+                    ? `${report.clinicalMetrics.selRegulationPct}%`
+                    : '—'}
+                </span>
+                <span className="stat-sub">Calm tools & CPS</span>
+              </div>
+              <div className="stat-card" style={{ background: 'var(--surface)' }}>
+                <span className="stat-label">Perspective Taking (ToM)</span>
+                <span className="stat-value" style={{ fontSize: '1.2rem' }}>
+                  {report.clinicalMetrics.selTheoryOfMindPct !== null
+                    ? `${report.clinicalMetrics.selTheoryOfMindPct}%`
+                    : '—'}
+                </span>
+                <span className="stat-sub">
+                  {report.clinicalMetrics.selHighestToMStage ?? 'Two Shoes'}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -1145,6 +1184,60 @@ export function ParentDashboard({
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
         >
           <div className="card-raised">
+            <h2 style={{ marginBottom: 'var(--space-2)' }}>Sensory Presets</h2>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() =>
+                  patchSettings(
+                    { theme: 'montessori', reducedMotion: true, soundEnabled: false, sunsetMinutes: 15 },
+                    'Applied Sensory-Calm preset'
+                  )
+                }
+              >
+                Sensory-Calm
+              </button>
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() =>
+                  patchSettings(
+                    { voiceNarration: true, soundEnabled: true, tapToPlaceMode: true },
+                    'Applied Audio-First / Dyslexia preset'
+                  )
+                }
+              >
+                Audio-First / Dyslexia
+              </button>
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() =>
+                  patchSettings(
+                    { sunsetMinutes: 10, domainFocus: 'support_attention', soundEnabled: true },
+                    'Applied ADHD Pacing preset'
+                  )
+                }
+              >
+                ADHD Pacing (10m)
+              </button>
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() =>
+                  patchSettings(
+                    { tapToPlaceMode: true, reducedMotion: true },
+                    'Applied Motor-Friendly preset'
+                  )
+                }
+              >
+                Motor-Friendly
+              </button>
+            </div>
+          </div>
+
+          <div className="card-raised">
             <h2 style={{ marginBottom: 'var(--space-2)' }}>Theme</h2>
             <div className="setting-row">
               <span>Visual style</span>
@@ -1357,86 +1450,6 @@ export function ParentDashboard({
                 </div>
               </>
             )}
-          </div>
-
-          <div className="card-raised">
-            <h2 style={{ marginBottom: 'var(--space-2)' }}>All players on this device ({family.profiles.length})</h2>
-            <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginBottom: 'var(--space-3)' }}>
-              Every player and passcode stored on this machine.
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              {family.profiles.map((p) => {
-                const code = encodePasscodeNumber(p.pictureSequence);
-                const isSelected = p.id === profile.id;
-                return (
-                  <div
-                    key={p.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 'var(--space-3)',
-                      padding: 'var(--space-3)',
-                      borderRadius: 'var(--radius-tile)',
-                      background: isSelected ? 'var(--accent-tint)' : 'var(--surface-subtle)',
-                      border: `1.5px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                      <AvatarCharacter
-                        id={p.avatarId}
-                        jacketId={p.jacketId}
-                        theme={p.settings.theme}
-                        size={46}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          {p.name} <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>· Age {p.age}</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                          {p.pictureSequence.map((picId, idx) => (
-                            <PasscodeTileArt key={idx} id={picId} theme={p.settings.theme} size={32} />
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                      {code && (
-                        <>
-                          <code className="passcode-number-chip tabular">{code}</code>
-                          <button
-                            type="button"
-                            className="btn-quiet"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(code);
-                              soundEngine.playTap();
-                              showNote(`Copied ${p.name}'s passcode number ${code}`, 'good');
-                            }}
-                          >
-                            <UiIcon name="copy" size={16} />
-                            <span>Copy</span>
-                          </button>
-                        </>
-                      )}
-                      {!isSelected && (
-                        <button
-                          type="button"
-                          className="btn-soft"
-                          onClick={() => {
-                            soundEngine.playTap();
-                            setSelectedId(p.id);
-                          }}
-                        >
-                          Select
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
 
           <div className="card-raised">

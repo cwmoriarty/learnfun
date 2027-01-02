@@ -22,7 +22,7 @@ describe('Verified Classical Puzzle Generators (Tiers 1–10)', () => {
     for (let d = 1; d <= 10; d++) {
       for (let seed = 100; seed < 110; seed++) {
         const p = generateMatrixPuzzle(d, seed + d);
-        expect(p.size).toBe(d <= 5 ? 2 : 3);
+        expect(p.size).toBe(d <= 4 ? 2 : 3);
         expect(p.cells[p.cells.length - 1]).toBeNull();
         expect(p.answerIndex).toBeGreaterThanOrEqual(0);
         expect(p.answerIndex).toBeLessThan(p.choices.length);

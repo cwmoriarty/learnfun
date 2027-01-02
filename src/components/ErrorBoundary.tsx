@@ -68,7 +68,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className="btn-primary"
             onClick={() => {
               this.setState({ hasError: false });
-              window.location.reload();
+              if (this.props.onReset) {
+                this.props.onReset();
+              } else {
+                window.location.reload();
+              }
             }}
           >
             Back to learnfun

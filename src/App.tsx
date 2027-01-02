@@ -25,6 +25,7 @@ import {
 } from './engine/cloudSync';
 import { mergeFamilySpaces } from './engine/merge';
 import { pickNextCapsuleThreshold, pickNextWonderItem, type WonderItem } from './engine/wonderShelf';
+import { ADVENTURE_WORLDS, resolveActiveWorld, type AdventureWorld } from './engine/worlds';
 import { soundEngine } from './engine/audio';
 import { FREE_PLAY_TOYS } from './games/registry';
 
@@ -40,6 +41,7 @@ import { ParentalGate } from './components/ParentalGate';
 import { ParentPinModal } from './components/ParentPinModal';
 import { JoinFamilyModal } from './components/CloudSyncModals';
 import { CapsuleRevealDialog } from './components/ProgressVessel';
+import { WorldUnlockDialog } from './components/WorldPassportModal';
 import { WonderShelfView } from './components/WonderShelfView';
 import { MarbleChimeBoard } from './components/freeplay/MarbleChimeBoard';
 import { PatternAtelier } from './components/freeplay/PatternAtelier';
@@ -122,16 +124,25 @@ export function App() {
   const [recoveryGateOpen, setRecoveryGateOpen] = useState(false);
   const [pendingPinProfile, setPendingPinProfile] = useState<ChildProfile | null>(null);
   const [revealedWonder, setRevealedWonder] = useState<WonderItem | null>(null);
+  const [newlyUnlockedWorld, setNewlyUnlockedWorld] = useState<AdventureWorld | null>(null);
   const [sunsetWarming, setSunsetWarming] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatusState>(() => cloudSyncManager.getStatus());
 
-  // Subscribe to cloud sync status and incoming merged snapshots (skipCloud avoids echo loops)
+  // Subscribe to cloud sync status and incoming merged snapshots (skipCloud avoids echo loops).
+  // Always merge against familyRef.current so an in-flight sync response never overwrites a
+  // local puzzle solve recorded while the network request was in flight.
   useEffect(() => {
     const offStatus = cloudSyncManager.onStatus(setSyncStatus);
-    const offMerged = cloudSyncManager.onMerged((merged) => {
-      familyRef.current = merged;
-      setFamily(merged);
-      saveFamilySpace(merged, { skipCloud: true });
+    const offMerged = cloudSyncManager.onMerged((incoming) => {
+      const reconciled: FamilySpace = {
+        ...mergeFamilySpaces(familyRef.current, incoming),
+        syncCode: incoming.syncCode ?? familyRef.current.syncCode,
+        syncRevision: Math.max(incoming.syncRevision ?? 0, familyRef.current.syncRevision ?? 0) || undefined,
+        lastSyncedAt: incoming.lastSyncedAt ?? familyRef.current.lastSyncedAt,
+      };
+      familyRef.current = reconciled;
+      setFamily(reconciled);
+      saveFamilySpace(reconciled, { skipCloud: true });
     });
     return () => {
       offStatus();
@@ -245,12 +256,21 @@ export function App() {
     activeProfile?.settings.voiceNarration ??
     family.profiles.some((p) => p.settings.voiceNarration);
 
+  const activeWorldId: WorldId = activeProfile
+    ? resolveActiveWorld(activeProfile.activeWorldId, activeProfile.totalDeliberateSolves).id
+    : 'meadow';
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', activeTheme);
     document.documentElement.setAttribute('data-reduced-motion', String(reducedMotion));
     document.documentElement.setAttribute('data-sunset', sunsetWarming ? 'warming' : 'normal');
-    soundEngine.configure({ enabled: soundEnabled, voiceEnabled: voiceNarration, theme: activeTheme });
-  }, [activeTheme, reducedMotion, sunsetWarming, soundEnabled, voiceNarration]);
+    soundEngine.configure({
+      enabled: soundEnabled,
+      voiceEnabled: voiceNarration,
+      theme: activeTheme,
+      world: activeWorldId,
+    });
+  }, [activeTheme, reducedMotion, sunsetWarming, soundEnabled, voiceNarration, activeWorldId]);
 
   // Prevent accidental right-click context menus and image dragging on kid-facing screens
   useEffect(() => {
@@ -402,6 +422,7 @@ export function App() {
     earnedHardSolve: boolean
   ) => {
     let unlocked: WonderItem | null = null;
+    let unlockedWorld: AdventureWorld | null = null;
 
     // Immediately fire lightweight append-only delta trial sync (~350 bytes) to Cloudflare D1
     if (familyRef.current.syncCode) {
@@ -424,6 +445,7 @@ export function App() {
         let marblesTowardCapsule = p.marblesTowardCapsule;
         let nextCapsuleThreshold = p.nextCapsuleThreshold;
         let wonderShelfIds = p.wonderShelfIds;
+        const prevSolves = p.totalDeliberateSolves;
         let totalDeliberateSolves = p.totalDeliberateSolves;
 
         if (earnedMarble) {
@@ -431,17 +453,33 @@ export function App() {
           marblesTowardCapsule += 1;
           totalDeliberateSolves += 1;
 
+          // Detect crossing an Adventure World threshold
+          const crossed = ADVENTURE_WORLDS.find(
+            (w) => w.unlockSolves > 0 && prevSolves < w.unlockSolves && totalDeliberateSolves >= w.unlockSolves
+          );
+          if (crossed) {
+            unlockedWorld = crossed;
+          }
+
           if (marblesTowardCapsule >= nextCapsuleThreshold) {
-            const candidate = pickNextWonderItem(wonderShelfIds, marbleCount + Date.now());
+            const worldForDrop = resolveActiveWorld(p.activeWorldId, totalDeliberateSolves).id;
+            const candidate = pickNextWonderItem(
+              wonderShelfIds,
+              marbleCount + Date.now(),
+              worldForDrop
+            );
             if (candidate) {
               unlocked = candidate;
               wonderShelfIds = [...wonderShelfIds, candidate.id];
+              marblesTowardCapsule = 0;
+              nextCapsuleThreshold = pickNextCapsuleThreshold(
+                marbleCount + totalDeliberateSolves,
+                earnedHardSolve
+              );
+            } else {
+              // All 30 toys collected: keep jar calmly full without wrapping to an empty drop
+              marblesTowardCapsule = nextCapsuleThreshold;
             }
-            marblesTowardCapsule = 0;
-            nextCapsuleThreshold = pickNextCapsuleThreshold(
-              marbleCount + totalDeliberateSolves,
-              earnedHardSolve
-            );
           }
         }
 
@@ -462,6 +500,54 @@ export function App() {
 
       return { ...withTrial, profiles: nextProfiles };
     }, { immediateCloud: true });
+
+    if (unlocked) {
+      soundEngine.playCapsuleReveal();
+      setRevealedWonder(unlocked);
+    } else if (unlockedWorld) {
+      soundEngine.playCapsuleReveal();
+      setNewlyUnlockedWorld(unlockedWorld);
+    }
+  };
+
+  const handleStampOffScreenQuest = (profileId: string, questId: string) => {
+    let unlocked: WonderItem | null = null;
+    commitFamily((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => {
+        if (p.id !== profileId) return p;
+        const existing = p.completedQuestIds ?? [];
+        if (existing.includes(questId)) return p;
+
+        const marbleCount = p.marbleCount + 1;
+        let marblesTowardCapsule = p.marblesTowardCapsule + 1;
+        let nextCapsuleThreshold = p.nextCapsuleThreshold;
+        let wonderShelfIds = p.wonderShelfIds;
+
+        if (marblesTowardCapsule >= nextCapsuleThreshold) {
+          const worldForDrop = resolveActiveWorld(p.activeWorldId, p.totalDeliberateSolves).id;
+          const candidate = pickNextWonderItem(wonderShelfIds, marbleCount + Date.now(), worldForDrop);
+          if (candidate) {
+            unlocked = candidate;
+            wonderShelfIds = [...wonderShelfIds, candidate.id];
+            marblesTowardCapsule = 0;
+            nextCapsuleThreshold = pickNextCapsuleThreshold(marbleCount, false);
+          } else {
+            marblesTowardCapsule = nextCapsuleThreshold;
+          }
+        }
+
+        return {
+          ...p,
+          completedQuestIds: [...existing, questId],
+          marbleCount,
+          marblesTowardCapsule,
+          nextCapsuleThreshold,
+          wonderShelfIds,
+          updatedAt: Date.now(),
+        };
+      }),
+    }), { immediateCloud: true });
 
     if (unlocked) {
       soundEngine.playCapsuleReveal();
@@ -716,6 +802,7 @@ export function App() {
                       ? {
                           ...p,
                           settings: { ...p.settings, soundEnabled: !p.settings.soundEnabled },
+                          updatedAt: Date.now(),
                         }
                       : p
                   ),
@@ -788,6 +875,7 @@ export function App() {
                 ),
               }));
             }}
+            onStampQuest={(questId: string) => handleStampOffScreenQuest(activeProfile.id, questId)}
           />
         )}
 
@@ -1011,6 +1099,22 @@ export function App() {
             setView({ kind: 'shelf', profileId: activeProfile.id });
           }
         }}
+      />
+
+      <WorldUnlockDialog
+        world={newlyUnlockedWorld}
+        onExplore={(w) => {
+          setNewlyUnlockedWorld(null);
+          if (activeProfile) {
+            commitFamily((prev) => ({
+              ...prev,
+              profiles: prev.profiles.map((p) =>
+                p.id === activeProfile.id ? { ...p, activeWorldId: w.id, updatedAt: Date.now() } : p
+              ),
+            }));
+          }
+        }}
+        onClose={() => setNewlyUnlockedWorld(null)}
       />
     </div>
   );

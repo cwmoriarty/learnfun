@@ -1462,6 +1462,120 @@ export function WonderMiniatureArt({ id, size = 56 }: { id: string; size?: numbe
             <path d="M11.5 14 C9.5 17.5 9.5 21.5 11.5 25 M44.5 14 C46.5 17.5 46.5 21.5 44.5 25" fill="none" stroke="var(--accent)" strokeWidth="2" />
           </g>
         )}
+        {/* 12 Adventure World Curios */}
+        {id === 'daisy_press' && (
+          <g transform="rotate(-4 28 29)">
+            <rect x="9" y="12" width="38" height="34" rx="5" fill="var(--surface-tray)" />
+            <circle cx="14" cy="17" r="2.2" fill="var(--piece-yellow)" />
+            <circle cx="42" cy="17" r="2.2" fill="var(--piece-yellow)" />
+            <circle cx="14" cy="41" r="2.2" fill="var(--piece-yellow)" />
+            <circle cx="42" cy="41" r="2.2" fill="var(--piece-yellow)" />
+            <circle cx="28" cy="23" r="4.2" fill={cream} />
+            <circle cx="28" cy="35" r="4.2" fill={cream} />
+            <circle cx="22" cy="29" r="4.2" fill={cream} />
+            <circle cx="34" cy="29" r="4.2" fill={cream} />
+            <circle cx="28" cy="29" r="4" fill="var(--piece-yellow)" />
+          </g>
+        )}
+        {id === 'honey_jar' && (
+          <>
+            <path d="M22 10 Q28 5 34 10" fill="none" strokeWidth="2" />
+            <rect x="20" y="10" width="16" height="4.5" rx="2" fill="var(--surface-tray-edge)" />
+            <rect x="14" y="14.5" width="28" height="31" rx="9" fill="#fdf6d8" />
+            <circle cx="28" cy="30" r="7.5" fill="var(--piece-yellow)" stroke="none" opacity="0.6" />
+            <circle cx="28" cy="30" r="3.6" fill="#fffdf2" stroke="none" />
+            <circle cx="21" cy="22" r="1.4" fill="var(--piece-orange)" stroke="none" />
+            <circle cx="35" cy="37" r="1.4" fill="var(--piece-orange)" stroke="none" />
+          </>
+        )}
+        {id === 'conch_shell' && (
+          <g transform="rotate(-10 28 29)">
+            <path d="M12 37 C12 22 22 12 35 14 C44 16 46 25 40 32 C34 39 22 43 12 37 Z" fill="#f7d3c6" />
+            <path d="M24 22 C28 19 35 20 36 25 C37 29 32 33 27 32 C23 31 23 26 27 25" fill="none" strokeWidth="1.7" />
+            <path d="M18 35 C21 28 28 21 37 16" fill="none" stroke={sheen} strokeWidth="2" />
+          </g>
+        )}
+        {id === 'spyglass' && (
+          <g transform="rotate(-24 28 28)">
+            <rect x="8" y="23" width="14" height="10" rx="2.4" fill="var(--piece-yellow)" />
+            <rect x="21" y="21.5" width="14" height="13" rx="2.4" fill="var(--piece-orange)" />
+            <rect x="34" y="20" width="14" height="16" rx="2.8" fill="var(--piece-yellow)" />
+            <ellipse cx="47.5" cy="28" rx="2.5" ry="7.2" fill="#cfe9f8" />
+          </g>
+        )}
+        {id === 'ice_crystal' && (
+          <>
+            <polygon points="28,7 36,24 28,47 20,24" fill="#b7dff9" />
+            <polygon points="15,19 22,28 18,45 10,33" fill="#8cc4ee" />
+            <polygon points="41,19 46,33 38,45 34,28" fill="#8cc4ee" />
+            <path d="M28 12 L25 25" stroke="#ffffff" strokeWidth="2" />
+          </>
+        )}
+        {id === 'snow_globe' && (
+          <>
+            <circle cx="28" cy="25" r="16.5" fill="#e5f3fc" />
+            <polygon points="18,35 25,21 31,35" fill="#7eb4e0" />
+            <polygon points="26,35 33,18 39,35" fill="#a8d1f2" />
+            <circle cx="21" cy="17" r="1.5" fill="#ffffff" stroke="none" />
+            <circle cx="35" cy="15" r="1.4" fill="#ffffff" stroke="none" />
+            <circle cx="28" cy="13" r="1.3" fill="#ffffff" stroke="none" />
+            <rect x="14" y="38" width="28" height="9" rx="3.5" fill="var(--surface-tray-edge)" />
+          </>
+        )}
+        {id === 'star_wheel' && (
+          <>
+            <circle cx="28" cy="28" r="18.5" fill="#3a4c6e" />
+            <circle cx="28" cy="28" r="14" fill="none" stroke="#f5d26b" strokeWidth="1.2" strokeDasharray="2 3" />
+            <path d="M20 22 L28 18 L36 24 L31 35 L21 32 Z" fill="none" stroke="#9ec5f0" strokeWidth="1.4" />
+            <circle cx="20" cy="22" r="2.2" fill="#f5d26b" stroke="none" />
+            <circle cx="28" cy="18" r="2.5" fill="#f5d26b" stroke="none" />
+            <circle cx="36" cy="24" r="2.2" fill="#f5d26b" stroke="none" />
+            <circle cx="31" cy="35" r="2" fill="#f5d26b" stroke="none" />
+            <circle cx="21" cy="32" r="2" fill="#f5d26b" stroke="none" />
+          </>
+        )}
+        {id === 'brass_orrery' && (
+          <>
+            <path d="M18 47 H38 M28 38 V47" strokeWidth="2.4" />
+            <ellipse cx="28" cy="24" rx="18" ry="8.5" fill="none" stroke="var(--piece-orange)" strokeWidth="1.7" />
+            <circle cx="28" cy="24" r="6.5" fill="var(--piece-yellow)" />
+            <circle cx="12" cy="22" r="3.4" fill="var(--piece-blue)" />
+            <circle cx="44" cy="26" r="2.8" fill="var(--piece-red)" />
+            <circle cx="35" cy="16" r="2.2" fill="var(--accent)" />
+          </>
+        )}
+        {id === 'pearl_clam' && (
+          <>
+            <path d="M10 35 C10 19 20 12 28 12 C36 12 46 19 46 35 Q28 31 10 35 Z" fill="#f4a896" />
+            <path d="M12 36 Q28 48 44 36 Q28 32 12 36 Z" fill="#f7c4b6" />
+            <circle cx="28" cy="31" r="6" fill="#fffdf8" />
+            <circle cx="26" cy="29" r="1.7" fill="#d9eef7" stroke="none" />
+          </>
+        )}
+        {id === 'sea_glass' && (
+          <>
+            <path d="M11 35 C9 25 17 17 26 20 C33 22 33 34 25 40 C19 44 13 42 11 35 Z" fill="#74c69d" />
+            <path d="M27 29 C26 19 34 13 42 16 C48 19 48 31 41 37 C35 41 28 37 27 29 Z" fill="#7eb8dc" />
+            <path d="M16 26 Q20 23 24 25 M33 22 Q37 19 41 21" fill="none" stroke="#ffffff" strokeWidth="2" />
+          </>
+        )}
+        {id === 'aurora_prism' && (
+          <>
+            <polygon points="28,7 44,23 38,46 18,46 12,23" fill="#2f5666" />
+            <path d="M16 24 Q28 16 40 24" fill="none" stroke="#74c69d" strokeWidth="3.2" />
+            <path d="M18 32 Q28 24 38 32" fill="none" stroke="#99b9f0" strokeWidth="2.8" />
+            <circle cx="28" cy="14" r="1.8" fill="#f6d167" stroke="none" />
+          </>
+        )}
+        {id === 'moon_lantern' && (
+          <>
+            <path d="M28 7 V13" strokeWidth="2.2" />
+            <circle cx="28" cy="27" r="14.5" fill="#2f4a5c" />
+            <path d="M31 18 C24 19 20 25 22 31 C24 36 31 38 36 34 C30 34 27 29 28 24 C28.5 21.5 29.6 19.6 31 18 Z" fill="#f6d167" />
+            <circle cx="35" cy="22" r="1.6" fill="#fffdf2" stroke="none" />
+            <path d="M28 41.5 V47" stroke="var(--piece-orange)" strokeWidth="2.2" />
+          </>
+        )}
       </g>
     </svg>
   );

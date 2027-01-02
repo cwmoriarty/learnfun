@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { soundEngine } from '../../engine/audio';
 
 const GRID = 4;
@@ -6,13 +7,15 @@ const TOTAL = GRID * GRID;
 const ART_SIZE = 480;
 const TILE_SIZE = ART_SIZE / GRID;
 
-type SceneId = 'dragon' | 'rocket' | 'whale' | 'village';
+type SceneId = 'dragon' | 'rocket' | 'whale' | 'village' | 'ice_cave' | 'coral';
 
 const SCENES: Array<{ id: SceneId; label: string }> = [
   { id: 'dragon', label: 'Dragon Hill' },
   { id: 'rocket', label: 'Rocket Sky' },
   { id: 'whale', label: 'Ocean Whale' },
   { id: 'village', label: 'Cozy Town' },
+  { id: 'ice_cave', label: 'Crystal Cave' },
+  { id: 'coral', label: 'Coral Lagoon' },
 ];
 
 /**
@@ -383,6 +386,150 @@ function renderSceneDataUrls(scene: SceneId): { fullUrl: string; tiles: string[]
     ctx.beginPath();
     ctx.ellipse(158, 358, 13, 8, 0, 0, Math.PI * 2);
     ctx.fill();
+  } else if (scene === 'ice_cave') {
+    // Glowing Ice Cave with crystal spires, warm frost lanterns, and friendly penguin
+    const bg = ctx.createLinearGradient(0, 0, 0, ART_SIZE);
+    bg.addColorStop(0, '#c2e1f8');
+    bg.addColorStop(1, '#eaf6ff');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
+
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4;
+    // Tall ice crystals
+    const spires: Array<[number, number, number, string]> = [
+      [40, 290, 88, '#7eb7e6'],
+      [110, 250, 96, '#a5d2f4'],
+      [340, 240, 102, '#8ac0ec'],
+      [410, 290, 86, '#6ca8df'],
+    ];
+    for (const [cx, topY, w, fill] of spires) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(cx, topY);
+      ctx.lineTo(cx + w / 2, 410);
+      ctx.lineTo(cx - w / 2, 410);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Snowy floor
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(240, 445, 290, 82, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Hanging warm lanterns
+    for (const lx of [145, 335]) {
+      ctx.beginPath();
+      ctx.moveTo(lx, 0);
+      ctx.lineTo(lx, 96);
+      ctx.stroke();
+      ctx.fillStyle = '#f6d167';
+      ctx.beginPath();
+      ctx.arc(lx, 114, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Friendly penguin explorer in center
+    ctx.fillStyle = '#334d66';
+    ctx.beginPath();
+    ctx.ellipse(240, 316, 68, 86, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath();
+    ctx.ellipse(240, 326, 44, 62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Scarf
+    ctx.fillStyle = '#df5d52';
+    ctx.fillRect(190, 256, 100, 20);
+    ctx.strokeRect(190, 256, 100, 20);
+    // Eyes & beak
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(218, 224, 7, 0, Math.PI * 2);
+    ctx.arc(262, 224, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#eb8c4f';
+    ctx.beginPath();
+    ctx.moveTo(226, 236);
+    ctx.lineTo(254, 236);
+    ctx.lineTo(240, 254);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (scene === 'coral') {
+    // Sunny Coral Reef Lagoon with sea turtle, branching coral, and golden fish
+    const bg = ctx.createLinearGradient(0, 0, 0, ART_SIZE);
+    bg.addColorStop(0, '#9be0eb');
+    bg.addColorStop(1, '#4c9cb8');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, ART_SIZE, ART_SIZE);
+
+    ctx.fillStyle = '#f3d6a2';
+    ctx.fillRect(0, 372, ART_SIZE, 108);
+
+    // Coral branches
+    ctx.strokeStyle = '#df6c5c';
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.moveTo(86, 392);
+    ctx.lineTo(86, 250);
+    ctx.moveTo(86, 320);
+    ctx.lineTo(44, 274);
+    ctx.moveTo(86, 294);
+    ctx.lineTo(132, 256);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f2a45a';
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.moveTo(392, 392);
+    ctx.lineTo(392, 236);
+    ctx.moveTo(392, 310);
+    ctx.lineTo(348, 266);
+    ctx.moveTo(392, 286);
+    ctx.lineTo(436, 248);
+    ctx.stroke();
+
+    // Sea turtle center
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#65b483';
+    ctx.beginPath();
+    ctx.ellipse(150, 224, 34, 24, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(290, 174, 46, 20, -0.4, 0, Math.PI * 2);
+    ctx.ellipse(290, 272, 46, 20, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#3d8b63';
+    ctx.beginPath();
+    ctx.ellipse(252, 224, 76, 56, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f6d167';
+    ctx.beginPath();
+    ctx.arc(252, 224, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(138, 218, 6, 0, Math.PI * 2);
+    ctx.fill();
+    // Bright fish top-right
+    ctx.fillStyle = '#f6cb52';
+    ctx.beginPath();
+    ctx.ellipse(362, 108, 42, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(400, 108);
+    ctx.lineTo(434, 84);
+    ctx.lineTo(434, 132);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   } else {
     // Cozy storybook village: hot air balloon + colorful houses + trees + winding river
     ctx.fillStyle = '#f7e6cf';
@@ -509,6 +656,16 @@ export function PicturePuzzle() {
   const [showGuide, setShowGuide] = useState(true);
   const [justSnapped, setJustSnapped] = useState<number | null>(null);
   const [nudgeSlot, setNudgeSlot] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [dragState, setDragState] = useState<{
+    pieceIdx: number;
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const art = useMemo(() => renderSceneDataUrls(scene), [scene]);
 
@@ -546,6 +703,7 @@ export function PicturePuzzle() {
       setSelectedPiece(null);
       setJustSnapped(slotIdx);
       const count = next.filter(Boolean).length;
+      setAnnouncement(count === TOTAL ? 'Picture complete!' : `Placed piece ${slotIdx + 1}`);
       if (count === TOTAL) {
         soundEngine.playCapsuleReveal();
       } else {
@@ -554,13 +712,63 @@ export function PicturePuzzle() {
     } else {
       soundEngine.playNeutralTryAgain();
       setNudgeSlot(slotIdx);
+      setAnnouncement('Try another spot on the board.');
     }
+  };
+
+  const handlePiecePointerDown = (e: React.PointerEvent<HTMLButtonElement>, pieceIdx: number) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragState({
+      pieceIdx,
+      x: e.clientX,
+      y: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+    });
+  };
+
+  const handlePiecePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    setDragState((cur) => {
+      if (!cur) return null;
+      const dist = Math.hypot(e.clientX - cur.startX, e.clientY - cur.startY);
+      const active = cur.active || dist > 6;
+      if (!active) return cur;
+      return { ...cur, x: e.clientX, y: e.clientY, active: true };
+    });
+  };
+
+  const finishPieceDrag = (clientX: number, clientY: number) => {
+    setDragState((cur) => {
+      if (!cur) return null;
+      if (cur.active) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 50);
+        const hits = document.elementsFromPoint(clientX, clientY);
+        const slotEl = hits.find((el) => el instanceof HTMLElement && el.dataset.jigsawSlot !== undefined) as
+          | HTMLElement
+          | undefined;
+        if (slotEl?.dataset.jigsawSlot !== undefined) {
+          const slotIdx = Number.parseInt(slotEl.dataset.jigsawSlot, 10);
+          if (Number.isFinite(slotIdx)) {
+            window.setTimeout(() => tryPlacePiece(cur.pieceIdx, slotIdx), 0);
+          }
+        }
+      }
+      return null;
+    });
   };
 
   const remainingPieces = trayOrder.filter((idx) => !placed[idx]);
 
   return (
     <div className="jigsaw-layout">
+      <div className="visually-hidden" aria-live="polite">
+        {announcement}
+      </div>
       {/* Top scene picker + guide toggle */}
       <div className="jigsaw-toolbar">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Choose picture">
@@ -629,22 +837,12 @@ export function PicturePuzzle() {
                 <button
                   key={slotIdx}
                   type="button"
-                  className={`jigsaw-slot ${isPlaced ? 'placed' : ''} ${selectedPiece !== null && !isPlaced ? 'ready' : ''} ${isSnapped ? 'snapped' : ''} ${isNudged ? 'nudged' : ''}`}
+                  data-jigsaw-slot={slotIdx}
+                  className={`jigsaw-slot ${isPlaced ? 'placed' : ''} ${(selectedPiece !== null || dragState?.active) && !isPlaced ? 'ready' : ''} ${isSnapped ? 'snapped' : ''} ${isNudged ? 'nudged' : ''}`}
                   aria-label={isPlaced ? `Piece ${slotIdx + 1} placed` : `Empty spot ${slotIdx + 1}`}
                   onClick={() => {
                     if (selectedPiece !== null) {
                       tryPlacePiece(selectedPiece, slotIdx);
-                    }
-                  }}
-                  onDragOver={(e) => {
-                    if (!isPlaced) e.preventDefault();
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const raw = e.dataTransfer.getData('text/plain');
-                    const pieceIdx = Number.parseInt(raw, 10);
-                    if (Number.isFinite(pieceIdx)) {
-                      tryPlacePiece(pieceIdx, slotIdx);
                     }
                   }}
                 >
@@ -692,22 +890,23 @@ export function PicturePuzzle() {
               <div className="jigsaw-pieces-grid">
                 {remainingPieces.map((pieceIdx) => {
                   const isSelected = selectedPiece === pieceIdx;
+                  const isDraggingThis = dragState?.active && dragState.pieceIdx === pieceIdx;
                   return (
                     <button
                       key={pieceIdx}
                       type="button"
-                      draggable
                       aria-pressed={isSelected}
                       aria-label={`Puzzle piece ${pieceIdx + 1}`}
-                      className={`jigsaw-tray-piece ${isSelected ? 'selected' : ''}`}
+                      className={`jigsaw-tray-piece ${isSelected ? 'selected' : ''} ${isDraggingThis ? 'dragging' : ''}`}
+                      onPointerDown={(e) => handlePiecePointerDown(e, pieceIdx)}
+                      onPointerMove={handlePiecePointerMove}
+                      onPointerUp={(e) => finishPieceDrag(e.clientX, e.clientY)}
+                      onPointerCancel={() => setDragState(null)}
+                      onLostPointerCapture={() => setDragState(null)}
                       onClick={() => {
+                        if (suppressClickRef.current) return;
                         soundEngine.playTap();
                         setSelectedPiece((cur) => (cur === pieceIdx ? null : pieceIdx));
-                      }}
-                      onDragStart={(e) => {
-                        setSelectedPiece(pieceIdx);
-                        e.dataTransfer.setData('text/plain', String(pieceIdx));
-                        e.dataTransfer.effectAllowed = 'move';
                       }}
                     >
                       <img
@@ -724,6 +923,21 @@ export function PicturePuzzle() {
           )}
         </div>
       </div>
+
+      {dragState?.active &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="jigsaw-drag-ghost"
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${dragState.x}px, ${dragState.y}px, 0) translate(-50%, -50%)`,
+            }}
+          >
+            <img src={art.tiles[dragState.pieceIdx]} alt="" className="jigsaw-piece-img" draggable={false} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

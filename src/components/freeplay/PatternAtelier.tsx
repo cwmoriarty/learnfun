@@ -221,10 +221,18 @@ export function PatternAtelier() {
     }
 
     const url = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'learnfun-shape-picture.png';
-    a.click();
+    if (window.webkit?.messageHandlers?.learnfunShare) {
+      window.webkit.messageHandlers.learnfunShare.postMessage({
+        filename: 'learnfun-shape-picture.png',
+        content: url,
+        mimeType: 'image/png',
+      });
+    } else {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'learnfun-shape-picture.png';
+      a.click();
+    }
     soundEngine.playSuccess();
   };
 

@@ -66,16 +66,22 @@ export function createChildProfile(params: {
   const forward = params.pictureSequence;
   const reverse = [...forward].reverse();
 
+  const clampedAge = Math.max(4, Math.min(10, Math.round(params.age)));
+
   return {
     id,
     name: params.name.trim(),
     avatarId: params.avatarId,
     jacketId: params.jacketId,
-    age: Math.max(4, Math.min(10, Math.round(params.age))),
+    age: clampedAge,
     pictureSequence: forward,
     passwordHash: hashSequence(forward, params.familySalt),
     reversePasswordHash: hashSequence(reverse, params.familySalt),
-    settings: createDefaultSettings(params.theme ?? 'montessori'),
+    settings: {
+      ...createDefaultSettings(params.theme ?? 'montessori'),
+      // Pre-readers and emerging readers (ages 4-6) start with calm audio read-aloud enabled
+      voiceNarration: clampedAge <= 6,
+    },
     domainSkills: createInitialDomainSkills(params.age),
     marbleCount: 0,
     marblesTowardCapsule: 0,

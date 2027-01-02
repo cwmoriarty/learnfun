@@ -8,8 +8,9 @@ import {
 } from '../engine/worlds';
 import { FREE_PLAY_TOYS, GAMES } from '../games/registry';
 import { GameIcon, UiIcon } from './Icons';
-import { WorldEmblem } from './WorldArt';
+import { WorldBackdrop, WorldEmblem } from './WorldArt';
 import { CalmCornerModal } from './CalmCornerModal';
+import { WorldPassportModal } from './WorldPassportModal';
 import { KawaiiGuideBubble } from './KawaiiGuide';
 import { ProgressVessel } from './ProgressVessel';
 import { soundEngine } from '../engine/audio';
@@ -21,6 +22,7 @@ interface PlayroomHomeProps {
   onStartFreePlay: (toyId: FreePlayId) => void;
   onOpenWonderShelf: () => void;
   onSelectWorld: (worldId: WorldId) => void;
+  onStampQuest: (questId: string) => void;
 }
 
 export function PlayroomHome({
@@ -30,8 +32,10 @@ export function PlayroomHome({
   onStartFreePlay,
   onOpenWonderShelf,
   onSelectWorld,
+  onStampQuest,
 }: PlayroomHomeProps) {
   const [calmOpen, setCalmOpen] = useState(false);
+  const [passportOpen, setPassportOpen] = useState(false);
   const isKawaii = profile.settings.theme === 'kawaii70s';
   const marblesLeft = Math.max(0, profile.nextCapsuleThreshold - profile.marblesTowardCapsule);
   const activeWorld = resolveActiveWorld(profile.activeWorldId, profile.totalDeliberateSolves);
@@ -58,8 +62,12 @@ export function PlayroomHome({
     <div className="playroom-onepage">
       {/* Compact Adaptive Flow Launcher + 6-World Expedition Bar + Marble Jar */}
       <section className="hero-flow" aria-label="Playroom overview">
-        <div className="card-raised flow-cta-card" style={{ gap: 'var(--space-2)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+        <div
+          className="card-raised flow-cta-card flow-cta-card--world"
+          style={{ gap: 'var(--space-2)', borderColor: activeWorld.border }}
+        >
+          <WorldBackdrop id={activeWorld.id} className="flow-cta-backdrop" intensity="soft" />
+          <div className="flow-cta-foreground" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn-primary flow-play-hero-btn"
@@ -80,13 +88,26 @@ export function PlayroomHome({
             <button
               type="button"
               className="btn-soft"
-              style={{ minHeight: 44, paddingInline: 14, borderRadius: 999, fontSize: '0.9rem' }}
+              style={{ minHeight: 42, paddingInline: 14, borderRadius: 999, fontSize: '0.88rem' }}
               onClick={() => {
                 soundEngine.playBreathPause();
                 setCalmOpen(true);
               }}
             >
               <span>Calm breath</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-soft"
+              style={{ minHeight: 42, paddingInline: 13, borderRadius: 999, fontSize: '0.88rem', borderColor: activeWorld.border }}
+              onClick={() => {
+                soundEngine.playTap();
+                setPassportOpen(true);
+              }}
+            >
+              <WorldEmblem id={activeWorld.id} size={18} />
+              <span>Quests</span>
             </button>
 
             {isKawaii && (
@@ -107,7 +128,7 @@ export function PlayroomHome({
           </div>
 
           {/* 6 Themed Adventure Worlds Strip (Months 1–12+ Depth) */}
-          <div className="worlds-strip" role="group" aria-label="Adventure worlds">
+          <div className="worlds-strip flow-cta-foreground" role="group" aria-label="Adventure worlds">
             {ADVENTURE_WORLDS.map((w) => {
               const unlocked = profile.totalDeliberateSolves >= w.unlockSolves;
               const isActive = activeWorld.id === w.id;
@@ -127,15 +148,20 @@ export function PlayroomHome({
                   }
                   title={
                     unlocked
-                      ? `${w.name}: ${w.tagline}`
+                      ? `${w.name}: ${w.tagline} (tap active world for Co-Play Quests)`
                       : `${w.name} unlocks at ${w.unlockSolves} thoughtful solves`
                   }
                   onClick={() => {
+                    soundEngine.setWorld(w.id);
                     soundEngine.playStep(ADVENTURE_WORLDS.indexOf(w));
-                    onSelectWorld(w.id);
+                    if (isActive) {
+                      setPassportOpen(true);
+                    } else {
+                      onSelectWorld(w.id);
+                    }
                   }}
                 >
-                  <WorldEmblem id={w.id} size={22} />
+                  <WorldEmblem id={w.id} size={20} />
                   <span>{w.shortName}</span>
                   {!unlocked && <UiIcon name="lock" size={12} />}
                 </button>
@@ -203,6 +229,14 @@ export function PlayroomHome({
       </section>
 
       <CalmCornerModal open={calmOpen} onClose={() => setCalmOpen(false)} />
+      <WorldPassportModal
+        open={passportOpen}
+        world={activeWorld}
+        completedQuestIds={profile.completedQuestIds ?? []}
+        totalSolves={profile.totalDeliberateSolves}
+        onStampQuest={onStampQuest}
+        onClose={() => setPassportOpen(false)}
+      />
     </div>
   );
 }

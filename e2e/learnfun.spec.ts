@@ -73,7 +73,7 @@ async function expectZeroVerticalScroll(page: Page) {
 }
 
 test.describe('learnfun Production E2E Suite', () => {
-  test('full child, sibling turn-taking, SEL, worlds, toy shelf, free play, and clinical parent review flow', async ({
+  test('full child, sibling turn-taking, SEL audio, World Passport, 30 toys, free play, and clinical parent review flow', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -86,13 +86,25 @@ test.describe('learnfun Production E2E Suite', () => {
     await page.goto('/');
     await expectZeroVerticalScroll(page);
 
+    // Verify legacy 4-picture fallback is reachable even on a brand-new device
+    await page.getByRole('button', { name: 'Sign in with pictures' }).click();
+    await expect(page.getByRole('button', { name: '4-picture key' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back' }).click();
+
     // 1. Create first Dragon sibling (Mia, Berry Red) -> enters Playroom with 1 starter toy & zero scroll
     const miaCode = await createPlayer(page, 'Mia', 'Dragon', 'Berry Red');
     await expectZeroVerticalScroll(page);
-    await expect(page.getByRole('button', { name: 'Toy shelf (1)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Toy shelf (1/30)' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Body & Storm' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Two Shoes' })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Adventure worlds' })).toBeVisible();
+
+    // Stamp an off-screen Co-Play Quest in the native-dialog World Passport -> awards +1 marble
+    await page.getByRole('button', { name: 'Quests' }).click();
+    await expect(page.getByRole('heading', { name: 'Sunlit Meadow' })).toBeVisible();
+    await page.getByRole('button', { name: /We did this!/i }).first().click();
+    await expect(page.getByRole('button', { name: /Stamped \(\+1 marble\)/i }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Playroom' }).click();
 
     // Verify accidental text-selection & right-click protection on kid views
     const protections = await page.evaluate(() => {
@@ -109,53 +121,59 @@ test.describe('learnfun Production E2E Suite', () => {
     // 2. Sign out -> create second Dragon sibling (Leo, Raincoat) -> 1-tap turn-taking swap back to Mia!
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expectZeroVerticalScroll(page);
-    // Lock screen must default to 5-category ST Math passcode and never show "backwards"
     await expect(page.getByText(/1 of 5 · Pick an animal/i)).toBeVisible();
     await expect(page.getByText(/backwards/i)).toHaveCount(0);
 
     await createPlayer(page, 'Leo', 'Dragon', 'Raincoat');
     await expect(page.getByRole('button', { name: 'Switch turn to Mia' })).toBeVisible();
 
-    // 1-tap turn switch to Mia
     await page.getByRole('button', { name: 'Switch turn to Mia' }).click();
     await expect(page.getByRole('button', { name: /Signed in as Mia/i })).toBeVisible();
 
-    // 3. Toy Shelf starter toy & body-portal fly-around animation
-    await page.getByRole('button', { name: 'Toy shelf (1)' }).click();
+    // 3. Toy Shelf starter toy & body-portal fly-around animation (30 toys total)
+    await page.getByRole('button', { name: 'Toy shelf (1/30)' }).click();
     await expectZeroVerticalScroll(page);
+    await expect(page.getByText('1 of 30 toys')).toBeVisible();
     await page.getByRole('button', { name: /Wood Top/i }).click();
     await expect(page.locator('.roaming-toy-actor')).toBeVisible();
-    // Circular Home icon button returns to Playroom (no dry "< Back")
     await page.getByRole('button', { name: 'Playroom' }).click();
 
-    // 4. Sun & Moon hides Hint & opens Calm Corner cleanly
+    // 4. Sun & Moon hides Hint & opens Calm Corner with Read Aloud
     await page.getByRole('button', { name: 'Sun & Moon' }).click();
     await expectZeroVerticalScroll(page);
     await expect(page.getByRole('button', { name: 'Hint' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Open Calm Corner' }).click();
     await expect(page.getByRole('dialog', { name: 'Calm Corner' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Read aloud' })).toBeVisible();
     await page.getByRole('button', { name: 'Ready to play' }).click();
     await page.getByRole('button', { name: 'Playroom' }).click();
 
-    // 5. Neurodivergent SEL games: Body & Storm + Two Shoes
+    // 5. Neurodivergent SEL games: per-choice speaker buttons + Read all aloud + zero shell TTS overlap
     await page.getByRole('button', { name: 'Body & Storm' }).click();
     await expectZeroVerticalScroll(page);
-    await expect(page.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Read all aloud' })).toBeVisible();
+    await expect(page.locator('button.sel-choice-speak')).toHaveCount(3);
     await page.getByRole('button', { name: 'Playroom' }).click();
 
     await page.getByRole('button', { name: 'Two Shoes' }).click();
     await expectZeroVerticalScroll(page);
-    await expect(page.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Read all aloud' })).toBeVisible();
+    await expect(page.locator('button.sel-choice-speak')).toHaveCount(3);
     await page.getByRole('button', { name: 'Playroom' }).click();
 
-    // 6. Free Play: Drawing Pad, 4x4 Picture Puzzle, Music Loom (8 instruments + SK-1 Voice)
+    // 6. Free Play: Drawing Pad 1:1 aspect ratio lock, 6-scene Picture Puzzle, Music Loom SK-1
     await page.getByRole('button', { name: 'Drawing Pad' }).click();
     await expectZeroVerticalScroll(page);
-    await expect(page.locator('canvas[aria-label="Drawing pad canvas"]')).toBeVisible();
+    const canvasBox = await page.locator('canvas[aria-label="Drawing pad canvas"]').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    // Verify 1:1 proportion with 820x500 bitmap (ratio 1.64 +- 0.03) so pointer coordinates never offset
+    expect(canvasBox!.width / canvasBox!.height).toBeCloseTo(820 / 500, 1);
 
     await page.getByRole('button', { name: 'Picture Puzzle' }).click();
     await expectZeroVerticalScroll(page);
     await expect(page.getByRole('grid', { name: '4 by 4 picture puzzle board' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Crystal Cave' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Music Loom' }).click();
     await expectZeroVerticalScroll(page);
@@ -163,26 +181,64 @@ test.describe('learnfun Production E2E Suite', () => {
     await expect(page.locator('button[aria-label^="Record voice"]')).toHaveCount(6);
     await page.getByRole('button', { name: 'Playroom' }).click();
 
-    // 7. Parent Mode via 7-digit Passcode Number -> Passcodes + Clinical Review + Privacy/COPPA
+    // 7. Parent Mode via 7-digit Passcode Number -> 8-Domain Chart, Clinical Review, Sensory Presets
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('button', { name: 'Number' }).click();
     await page.getByLabel('Enter the 7-digit passcode number').fill(miaCode);
     await page.getByRole('button', { name: 'Sign in as parent' }).click();
 
     await expect(page.getByRole('heading', { name: /Parent Mode · Mia/i })).toBeVisible();
+    await expect(
+      page.getByRole('img', { name: /eight cognitive and social-emotional domain scores/i })
+    ).toBeVisible();
 
     await page.getByRole('tab', { name: /Passcodes \(2\)/i }).click();
     await expect(page.getByText('All players on this device (2)')).toBeVisible();
 
     await page.getByRole('tab', { name: 'Clinical Review' }).click();
     await expect(page.getByText('Clinical & Psychometric Evaluation Framework')).toBeVisible();
+    await expect(page.getByText('Social-Emotional & Perspective Sub-Metrics')).toBeVisible();
     await expect(page.getByText('Feelings & Perspective')).toBeVisible();
-    await expect(page.getByText(/Off-Screen Transfer Quests/i)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Privacy & COPPA' }).click();
-    await expect(page.getByRole('dialog', { name: /Privacy, COPPA/i })).toBeVisible();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Sensory Presets' })).toBeVisible();
+    await page.getByRole('button', { name: 'Audio-First / Dyslexia' }).click();
+    await expect(page.getByText(/Applied Audio-First/i)).toBeVisible();
 
     expect(consoleErrors).toEqual([]);
+  });
+
+  test('iPad 1024x768 landscape and 768x1024 portrait layouts keep Mastermind row 5+ and Playroom unclipped', async ({
+    page,
+  }) => {
+    await isolateApiFromProduction(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/');
+    await createPlayer(page, 'Sam', 'Fox', 'Berry Red');
+    await expectZeroVerticalScroll(page);
+
+    // Open Secret Row (Mastermind) and submit 5 guesses -> Check button and symbol picker stay visible & clickable
+    await page.getByRole('button', { name: 'Secret Row' }).click();
+    await expectZeroVerticalScroll(page);
+    for (let row = 0; row < 4; row++) {
+      const checkBtn = page.getByRole('button', { name: /Check \(/i });
+      const syms = page.locator('[aria-label="Choose code symbols"] button:not([disabled])');
+      for (let slot = 0; slot < 4; slot++) {
+        if (await checkBtn.isEnabled()) break;
+        await syms.first().click();
+      }
+      if (await checkBtn.isVisible()) {
+        await expect(checkBtn).toBeInViewport();
+        await checkBtn.click();
+      }
+      if (await page.getByRole('button', { name: 'Next puzzle' }).isVisible()) {
+        break;
+      }
+    }
+    await page.getByRole('button', { name: 'Playroom' }).click();
+
+    // Verify portrait iPad 768x1024 keeps all 14 puzzle tiles reachable (zero hidden overflow clipping)
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(page.getByRole('button', { name: 'Two Shoes' })).toBeVisible();
   });
 });

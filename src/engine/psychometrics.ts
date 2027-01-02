@@ -29,6 +29,8 @@ export interface ExGaussianEstimate {
   sigmaMs: number;
   tauMs: number;
   iivCvPct: number;
+  basis: 'speeded_tasks' | 'normalized_effortful' | 'insufficient';
+  basisLabel: string;
   interpretation: 'insufficient' | 'steady' | 'moderate_variability' | 'elevated_tail_lapses';
 }
 
@@ -76,6 +78,10 @@ export interface ClinicalTaskMetrics {
   towerMedianPlanMs: number | null;
   flankerInterferenceMs: number | null;
   mastermindConsistencyPct: number | null;
+  selInteroceptionPct: number | null;
+  selRegulationPct: number | null;
+  selTheoryOfMindPct: number | null;
+  selHighestToMStage: string | null;
 }
 
 export interface NextStepRecommendation {
@@ -118,22 +124,24 @@ function median(values: number[]): number {
     : Math.round(sorted[mid]);
 }
 
-function coeffOfVariation(values: number[]): number {
-  if (values.length < 4) return 0;
-  const mean = values.reduce((a, b) => a + b, 0) / values.length;
-  if (mean <= 0) return 0;
-  const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length;
-  return Math.sqrt(variance) / mean;
-}
-
 /**
- * Method-of-moments Ex-Gaussian proxy (Lacouture & Cousineau, 2008) on deliberate reaction times.
+ * Method-of-moments Ex-Gaussian proxy (Lacouture & Cousineau, 2008) on homogeneous reaction times.
  * Separates baseline speed (mu), short-term jitter (sigma), and slow-tail attentional lapses (tau),
  * which is a key intra-individual variability (IIV) indicator in pediatric ADHD literature (Kofler et al., 2013).
  */
-export function estimateExGaussianProxy(rtsMs: number[]): ExGaussianEstimate {
+export function estimateExGaussianProxy(
+  rtsMs: number[],
+  basis: ExGaussianEstimate['basis'] = 'speeded_tasks'
+): ExGaussianEstimate {
   const clean = rtsMs.filter((v) => Number.isFinite(v) && v >= 200 && v <= 60_000);
   const n = clean.length;
+  const basisLabel =
+    basis === 'speeded_tasks'
+      ? 'Homogeneous speeded attention tasks (Flanker & Sun/Moon)'
+      : basis === 'normalized_effortful'
+        ? 'Within-game median-normalized effortful latencies (1.0s = task median)'
+        : 'Pending (>= 10 homogeneous trials needed)';
+
   if (n < 10) {
     return {
       sampleSize: n,
@@ -141,6 +149,8 @@ export function estimateExGaussianProxy(rtsMs: number[]): ExGaussianEstimate {
       sigmaMs: 0,
       tauMs: 0,
       iivCvPct: 0,
+      basis: 'insufficient',
+      basisLabel: 'Pending (>= 10 homogeneous trials needed)',
       interpretation: 'insufficient',
     };
   }
@@ -168,9 +178,69 @@ export function estimateExGaussianProxy(rtsMs: number[]): ExGaussianEstimate {
     sigmaMs: Math.round(sigma),
     tauMs: Math.round(tau),
     iivCvPct: cv,
+    basis,
+    basisLabel,
     interpretation,
   };
 }
+
+/**
+ * Computes Ex-Gaussian IIV without cross-game pooling bias:
+ * - Prefers homogeneous speeded attention tasks (`flanker` + `inhibition`) when n >= 10.
+ * - Otherwise normalizes each game's effortful RTs against that game's own median (scaled to 1000ms)
+ *   for games with >= 3 trials, preventing slow puzzles (Sudoku/Mastermind) from inflating CV/tau.
+ */
+export function computeHomogeneousExGaussian(effortfulTrials: TrialRecord[]): ExGaussianEstimate {
+  const speededRts = effortfulTrials
+    .filter((t) => t.gameId === 'flanker' || t.gameId === 'inhibition')
+    .map((t) => t.rtMs);
+  if (speededRts.length >= 10) {
+    return estimateExGaussianProxy(speededRts, 'speeded_tasks');
+  }
+
+  const byGame = new Map<string, number[]>();
+  for (const t of effortfulTrials) {
+    if (!Number.isFinite(t.rtMs) || t.rtMs < 200 || t.rtMs > 60_000) continue;
+    const list = byGame.get(t.gameId) ?? [];
+    list.push(t.rtMs);
+    byGame.set(t.gameId, list);
+  }
+
+  const normalizedRts: number[] = [];
+  for (const list of byGame.values()) {
+    if (list.length < 3) continue;
+    const med = median(list);
+    if (med <= 0) continue;
+    for (const rt of list) {
+      // Scale to 1000ms reference while capping extreme outliers at 5x task median
+      normalizedRts.push(Math.min(5000, Math.max(250, Math.round((rt / med) * 1000))));
+    }
+  }
+
+  if (normalizedRts.length >= 10) {
+    return estimateExGaussianProxy(normalizedRts, 'normalized_effortful');
+  }
+
+  return {
+    sampleSize: Math.max(speededRts.length, normalizedRts.length),
+    muMs: 0,
+    sigmaMs: 0,
+    tauMs: 0,
+    iivCvPct: 0,
+    basis: 'insufficient',
+    basisLabel: 'Pending (>= 10 homogeneous trials needed)',
+    interpretation: 'insufficient',
+  };
+}
+
+const TOM_STAGE_ORDER: Record<string, { rank: number; label: string }> = {
+  diverse_desires: { rank: 1, label: 'Diverse Desires' },
+  diverse_beliefs: { rank: 2, label: 'Diverse Beliefs' },
+  knowledge_access: { rank: 3, label: 'Knowledge Access' },
+  false_belief: { rank: 4, label: 'False Belief' },
+  hidden_emotion: { rank: 5, label: 'Hidden Emotion' },
+  double_empathy: { rank: 6, label: 'Double Empathy' },
+};
 
 function toWeekKey(ts: number): { key: string; label: string } {
   const d = new Date(ts);
@@ -298,6 +368,24 @@ export function analyzeChildProfile(
     mastermindConsistencyPct = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length);
   }
 
+  const feelingsTrials = trials.filter((t) => t.gameId === 'feelings');
+  const interoTrials = feelingsTrials.filter((t) => t.meta?.category === 'interoception');
+  const regTrials = feelingsTrials.filter(
+    (t) => t.meta?.category === 'regulation' || t.meta?.category === 'cps_repair'
+  );
+  const perspectiveTrials = trials.filter((t) => t.gameId === 'perspective');
+  let bestTomRank = 0;
+  let selHighestToMStage: string | null = null;
+  for (const t of perspectiveTrials) {
+    if (t.correct && typeof t.meta?.tomStage === 'string') {
+      const info = TOM_STAGE_ORDER[t.meta.tomStage];
+      if (info && info.rank > bestTomRank) {
+        bestTomRank = info.rank;
+        selHighestToMStage = info.label;
+      }
+    }
+  }
+
   const clinicalMetrics: ClinicalTaskMetrics = {
     corsiForwardMax: fwdSpans.length > 0 ? Math.max(...fwdSpans) : null,
     corsiBackwardMax: bwdSpans.length > 0 ? Math.max(...bwdSpans) : null,
@@ -305,7 +393,24 @@ export function analyzeChildProfile(
     towerMedianPlanMs,
     flankerInterferenceMs,
     mastermindConsistencyPct,
+    selInteroceptionPct:
+      interoTrials.length > 0
+        ? Math.round((interoTrials.filter((t) => t.correct).length / interoTrials.length) * 100)
+        : null,
+    selRegulationPct:
+      regTrials.length > 0
+        ? Math.round((regTrials.filter((t) => t.correct).length / regTrials.length) * 100)
+        : null,
+    selTheoryOfMindPct:
+      perspectiveTrials.length > 0
+        ? Math.round(
+            (perspectiveTrials.filter((t) => t.correct).length / perspectiveTrials.length) * 100
+          )
+        : null,
+    selHighestToMStage,
   };
+
+  const exGaussian = computeHomogeneousExGaussian(effortful);
 
   // Session trend across last 10 sessions (chronological)
   const sessionMap = new Map<string, TrialRecord[]>();
@@ -488,18 +593,24 @@ export function analyzeChildProfile(
     });
   }
 
-  // High Response-Time Variability (Inattention Drift)
-  const rtCV = coeffOfVariation(deliberate.map((t) => t.rtMs));
+  // High Response-Time Variability (Inattention Drift) — strictly computed on homogeneous / within-game normalized RTs
+  const rtCV = exGaussian.sampleSize >= 10 ? exGaussian.iivCvPct / 100 : 0;
   const omissions = inhibitionTrials.filter((t) => t.errorType === 'omission').length;
-  if (deliberate.length >= 10 && (rtCV > 0.72 || omissions >= 3)) {
+  if (
+    (exGaussian.sampleSize >= 10 && exGaussian.interpretation === 'elevated_tail_lapses') ||
+    omissions >= 3
+  ) {
     flags.push({
       id: 'rt_variability',
       kind: 'watch',
-      confidence: confidenceOf(deliberate.length),
+      confidence: confidenceOf(Math.max(exGaussian.sampleSize, inhibitionTrials.length)),
       title: 'Variable focus pace across trials',
-      observation: `Response-time variability (CV ${rtCV.toFixed(2)}) with ${omissions} missed-target omission(s).`,
+      observation:
+        exGaussian.sampleSize >= 10
+          ? `Within-task response-time variability is elevated (CV ${Math.round(rtCV * 100)}%, basis: ${exGaussian.basis === 'speeded_tasks' ? 'speeded attention tasks' : 'task-normalized effortful rounds'}) with ${omissions} missed-target omission(s).`
+          : `${omissions} missed-target omission(s) observed in attention rounds.`,
       meaning:
-        'Large swings between fast and slow trials often reflect momentary attention drift or mental fatigue. Shorter sets with free-play breaks between rounds help sustain steady flow.',
+        'Large swings between fast and slow trials on the same task often reflect momentary attention drift or mental fatigue. Shorter sets with free-play breaks between rounds help sustain steady flow.',
       suggestedActionLabel: 'Set 15 min wind-down',
       suggestedPatch: { sunsetMinutes: 15 },
     });
@@ -601,8 +712,6 @@ export function analyzeChildProfile(
       };
     });
 
-  const exGaussian = estimateExGaussianProxy(effortful.map((t) => t.rtMs));
-
   return {
     totalTrials,
     deliberateCount: deliberate.length,
@@ -655,8 +764,8 @@ export function formatClinicianEvaluationReport(
     `| Asynchronous Split (GAI - CPI) | ${report.gaiCpiGap >= 0 ? '+' : ''}${report.gaiCpiGap} | >= +14 with strong reasoning flags potential 2e asynchrony |`,
     `| Deliberate Accuracy | ${report.deliberateAccuracyPct}% | Target 85% adaptive flow zone (Wilson et al., 2019) |`,
     `| Rapid Guessing Rate | ${report.guessingRatePct}% | Classified via Response Time Effort (RTE) floor |`,
-    `| Ex-Gaussian Baseline Speed (mu) | ${eg.sampleSize >= 10 ? `${(eg.muMs / 1000).toFixed(2)}s` : 'Pending (n < 10)'} | Gaussian central latency on effortful trials |`,
-    `| Ex-Gaussian Short-Term Jitter (sigma) | ${eg.sampleSize >= 10 ? `${(eg.sigmaMs / 1000).toFixed(2)}s` : 'Pending'} | Gaussian spread |`,
+    `| Ex-Gaussian Baseline Speed (mu) | ${eg.sampleSize >= 10 ? `${(eg.muMs / 1000).toFixed(2)}s` : 'Pending (n < 10)'} | ${eg.basisLabel} |`,
+    `| Ex-Gaussian Short-Term Jitter (sigma) | ${eg.sampleSize >= 10 ? `${(eg.sigmaMs / 1000).toFixed(2)}s` : 'Pending'} | Gaussian spread within homogeneous latencies |`,
     `| Ex-Gaussian Slow Tail (tau) | ${eg.sampleSize >= 10 ? `${(eg.tauMs / 1000).toFixed(2)}s` : 'Pending'} | Attentional-lapse tail proxy (Kofler et al., 2013) |`,
     `| Reaction-Time IIV (CV%) | ${eg.sampleSize >= 10 ? `${eg.iivCvPct}% (${eg.interpretation})` : 'Pending'} | Elevated CV/tau warrants attention & fatigue check |`,
     ``,
@@ -675,6 +784,8 @@ export function formatClinicianEvaluationReport(
     `- **Tower of London Median First-Move Planning Latency:** ${cm.towerMedianPlanMs !== null ? `${(cm.towerMedianPlanMs / 1000).toFixed(1)}s` : '—'}`,
     `- **Flanker Incongruent Interference Cost:** ${cm.flankerInterferenceMs !== null ? `${cm.flankerInterferenceMs >= 0 ? '+' : ''}${cm.flankerInterferenceMs}ms` : '—'}`,
     `- **Mastermind Deductive Consistency:** ${cm.mastermindConsistencyPct !== null ? `${cm.mastermindConsistencyPct}%` : '—'}`,
+    `- **SEL Interoception / Regulation First-Try Accuracy:** ${cm.selInteroceptionPct !== null ? `${cm.selInteroceptionPct}%` : '—'} / ${cm.selRegulationPct !== null ? `${cm.selRegulationPct}%` : '—'}`,
+    `- **SEL Perspective-Taking (ToM) Accuracy / Highest Stage:** ${cm.selTheoryOfMindPct !== null ? `${cm.selTheoryOfMindPct}%` : '—'} (${cm.selHighestToMStage ?? '—'})`,
     ``,
     `## 4. Longitudinal Weekly Trend`,
     ...(report.weeklyTrend.length > 0

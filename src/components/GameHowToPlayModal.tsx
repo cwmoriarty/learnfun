@@ -229,6 +229,38 @@ function HowToDiagram({ gameId }: { gameId: GameId }) {
           <text x="224" y="62" textAnchor="middle" fontSize="15" fontWeight="600" fill="var(--ink)">2</text>
         </g>
       )}
+      {gameId === 'feelings' && (
+        <g>
+          {/* Body-clue wave + gentle calm heart */}
+          <circle cx="70" cy="56" r="24" fill="var(--accent-tint)" stroke="var(--accent)" strokeWidth="2" />
+          <path d="M70 67 C70 67 57 59 57 51 C57 46 61 43 65 45 C67.5 46 69.2 48 70 49.5 C70.8 48 72.5 46 75 45 C79 43 83 46 83 51 C83 59 70 67 70 67 Z" fill="var(--piece-red)" stroke="var(--ink)" strokeWidth="1.6" />
+          <path d="M104 56 H148 M140 48 L150 56 L140 64" fill="none" stroke="var(--ink)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Helpful tool card with breath wave */}
+          <rect x="162" y="26" width="84" height="60" rx="12" fill="var(--good-tint)" stroke="var(--good)" strokeWidth="2.2" />
+          <path d="M176 48 Q192 38 208 48 Q220 55 232 46" fill="none" stroke="var(--accent)" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M178 64 Q194 56 210 64 Q222 70 232 62" fill="none" stroke="var(--piece-blue)" strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      )}
+      {gameId === 'perspective' && (
+        <g>
+          {/* Friend A viewing left side (circle) */}
+          <circle cx="52" cy="56" r="18" fill="var(--piece-yellow)" stroke="var(--ink)" strokeWidth="1.8" />
+          <circle cx="46" cy="53" r="2.2" fill="var(--ink)" />
+          <circle cx="58" cy="53" r="2.2" fill="var(--ink)" />
+          <path d="M47 61 Q52 65 57 61" fill="none" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
+          <rect x="78" y="28" width="42" height="24" rx="8" fill="var(--surface)" stroke="var(--accent)" strokeWidth="1.8" />
+          <circle cx="99" cy="40" r="6" fill="var(--piece-red)" />
+          {/* Two-sided divider card */}
+          <line x1="140" y1="22" x2="140" y2="90" stroke="var(--ink)" strokeWidth="3.5" strokeLinecap="round" />
+          {/* Friend B viewing right side (star/square) */}
+          <rect x="160" y="28" width="42" height="24" rx="8" fill="var(--surface)" stroke="var(--piece-blue)" strokeWidth="1.8" />
+          <rect x="175" y="34" width="12" height="12" rx="2" fill="var(--piece-blue)" />
+          <circle cx="228" cy="56" r="18" fill="var(--accent-tint)" stroke="var(--ink)" strokeWidth="1.8" />
+          <circle cx="222" cy="53" r="2.2" fill="var(--ink)" />
+          <circle cx="234" cy="53" r="2.2" fill="var(--ink)" />
+          <path d="M223 61 Q228 65 233 61" fill="none" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
+        </g>
+      )}
     </svg>
   );
 }
