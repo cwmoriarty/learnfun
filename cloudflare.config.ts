@@ -7,6 +7,7 @@ export const workerConfig = defineWorker({
   compatibilityDate: "2026-12-30",
   compatibilityFlags: ["nodejs_compat"],
   domains: ["learnfun.cwmoriarty.com"],
+  workersDev: false,
   assets: {
     htmlHandling: "auto-trailing-slash",
     notFoundHandling: "single-page-application",
@@ -17,9 +18,17 @@ export const workerConfig = defineWorker({
       id: "21a2885f-190d-48ba-9bed-2d3b2a4c7924",
       name: "learnfun-db",
     }),
+    API_LIMITER: bindings.rateLimit({
+      namespace: "1001",
+      simple: {
+        limit: 60,
+        period: 60,
+      },
+    }),
   },
   observability: {
     enabled: true,
+    redactQueryString: true,
     logs: {
       enabled: true,
       headSamplingRate: 1,

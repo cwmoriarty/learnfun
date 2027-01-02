@@ -20,6 +20,21 @@ const PASSCODE_DOMAIN_PEPPER = "learnfun-global-passcode-v1";
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_FAILS = 10;
 const REGISTER_RATE_LIMIT_MAX = 30;
+const CREATE_RATE_LIMIT_MAX = 10;
+const TELEMETRY_RATE_LIMIT_MAX = 30;
+const MAX_TRIAL_JSON_BYTES = 4096;
+const MAX_TRIAL_ID_LEN = 128;
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+};
+
+const LEGAL_PAGE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 interface FamilySpaceRow {
   sync_id: string;
@@ -56,10 +71,13 @@ function resolveAllowedOrigin(request: Request): string | null {
   if (
     origin === "https://learnfun.cwmoriarty.com" ||
     origin === "learnfun://app" ||
-    origin === "null" ||
-    origin.startsWith("http://localhost:") ||
-    origin.startsWith("http://127.0.0.1:")
+    origin === "null"
   ) {
+    return origin;
+  }
+  const reqHost = new URL(request.url).hostname;
+  const isLocalDev = reqHost === "localhost" || reqHost === "127.0.0.1";
+  if (isLocalDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
     return origin;
   }
   return null;
@@ -67,8 +85,8 @@ function resolveAllowedOrigin(request: Request): string | null {
 
 function makeCorsHeaders(request: Request): Headers {
   const headers = new Headers({
+    ...SECURITY_HEADERS,
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
   });
   const allowed = resolveAllowedOrigin(request);
   if (allowed) {
@@ -79,6 +97,24 @@ function makeCorsHeaders(request: Request): Headers {
   headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
   headers.set("Access-Control-Max-Age", "86400");
   return headers;
+}
+
+async function enforceEdgeRateLimit(
+  request: Request,
+  env: WorkerEnv,
+  scope: string
+): Promise<boolean> {
+  if (!env.API_LIMITER) return true;
+  const rawIp =
+    request.headers.get("CF-Connecting-IP") ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown";
+  try {
+    const { success } = await env.API_LIMITER.limit({ key: `${scope}:${rawIp.slice(0, 64)}` });
+    return Boolean(success);
+  } catch {
+    return true;
+  }
 }
 
 function jsonResponse(request: Request, body: unknown, status = 200): Response {
@@ -453,8 +489,16 @@ function isUniqueConstraintError(err: unknown): boolean {
 }
 
 async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
+  const reqOrigin = request.headers.get("Origin");
   if (request.method === "OPTIONS") {
+    if (reqOrigin && !resolveAllowedOrigin(request)) {
+      return jsonResponse(request, { ok: false, error: "Origin not allowed." }, 403);
+    }
     return new Response(null, { status: 204, headers: makeCorsHeaders(request) });
+  }
+
+  if (reqOrigin && !resolveAllowedOrigin(request)) {
+    return jsonResponse(request, { ok: false, error: "Origin not allowed." }, 403);
   }
 
   const url = new URL(request.url);
@@ -478,8 +522,17 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
 
   // COPPA-safe zero-PII deduplicated error telemetry endpoint
   if (path === "/api/telemetry/error" && request.method === "POST") {
+    const now = Date.now();
+    if (!(await enforceEdgeRateLimit(request, env, "telemetry"))) {
+      return jsonResponse(request, { ok: false, reason: "rate_limited", error: "Too many requests." }, 429);
+    }
+    const errIpHash = `err::${await getClientIpHash(request)}`;
+    if (await isRateLimited(env, errIpHash, now, TELEMETRY_RATE_LIMIT_MAX)) {
+      return jsonResponse(request, { ok: false, reason: "rate_limited", error: "Too many requests." }, 429);
+    }
     const body = await readBoundedJson(request);
     if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
+    await recordRateLimitHit(env, errIpHash, now);
     const kind = String(body.data.kind ?? "runtime_error").replace(/[^a-z0-9_]/gi, "").slice(0, 32) || "runtime_error";
     const source = String(body.data.source ?? "client").replace(/[^a-z0-9_]/gi, "").slice(0, 16) || "client";
     const route = String(body.data.route ?? "app").replace(/[^a-z0-9_:/-]/gi, "").slice(0, 48) || "app";
@@ -491,7 +544,6 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       .slice(0, 220);
 
     const fp = await sha256Hex(`${source}|${kind}|${route}|${rawMsg.slice(0, 120)}`);
-    const now = Date.now();
     await env.DB.prepare(
       `INSERT INTO error_events (fingerprint, source, kind, message, route, app_version, count, first_seen, last_seen)
        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
@@ -512,6 +564,17 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   // =========================================================================
   if (path === "/api/passcode/register" && request.method === "POST") {
     const now = Date.now();
+    if (!(await enforceEdgeRateLimit(request, env, "register"))) {
+      return jsonResponse(
+        request,
+        {
+          ok: false,
+          reason: "rate_limited",
+          error: "Too many new accounts right now. Wait a few minutes and try again.",
+        },
+        429
+      );
+    }
     const regIpHash = `reg::${await getClientIpHash(request)}`;
     if (await isRateLimited(env, regIpHash, now, REGISTER_RATE_LIMIT_MAX)) {
       return jsonResponse(
@@ -779,6 +842,17 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   // =========================================================================
   if (path === "/api/passcode/login" && request.method === "POST") {
     const now = Date.now();
+    if (!(await enforceEdgeRateLimit(request, env, "login"))) {
+      return jsonResponse(
+        request,
+        {
+          ok: false,
+          reason: "rate_limited",
+          error: "Too many tries right now. Wait a few minutes and try again.",
+        },
+        429
+      );
+    }
     const ipHash = await getClientIpHash(request);
     if (await isRateLimited(env, ipHash, now)) {
       return jsonResponse(
@@ -890,13 +964,29 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   // Family Sync Code endpoints
   // =========================================================================
   if (path === "/api/sync/create" && request.method === "POST") {
+    const now = Date.now();
+    if (!(await enforceEdgeRateLimit(request, env, "create"))) {
+      return jsonResponse(
+        request,
+        { ok: false, reason: "rate_limited", error: "Too many sync spaces created. Wait a few minutes." },
+        429
+      );
+    }
+    const createIpHash = `create::${await getClientIpHash(request)}`;
+    if (await isRateLimited(env, createIpHash, now, CREATE_RATE_LIMIT_MAX)) {
+      return jsonResponse(
+        request,
+        { ok: false, reason: "rate_limited", error: "Too many sync spaces created. Wait a few minutes." },
+        429
+      );
+    }
+
     const body = await readBoundedJson(request);
     if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
 
     const validated = parseValidatedFamily(body.data.family);
     if (!validated.ok) return jsonResponse(request, { ok: false, error: validated.error }, 400);
 
-    const now = Date.now();
     const cleanFamily: FamilySpace = {
       ...validated.family,
       updatedAt: Math.max(now, validated.family.updatedAt),
@@ -928,6 +1018,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       .run();
 
     await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, cleanFamily, now);
+    await recordRateLimitHit(env, createIpHash, now);
 
     console.log(
       JSON.stringify({
@@ -1022,21 +1113,32 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       const validStmts: D1PreparedStatement[] = [];
       let accepted = 0;
       for (const item of rawTrials) {
-        if (!item || typeof item !== "object") continue;
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
         const t = item as Record<string, unknown>;
         if (
           typeof t.id !== "string" ||
+          t.id.length === 0 ||
+          t.id.length > MAX_TRIAL_ID_LEN ||
           typeof t.profileId !== "string" ||
+          t.profileId.length === 0 ||
+          t.profileId.length > MAX_TRIAL_ID_LEN ||
           typeof t.gameId !== "string" ||
-          typeof t.timestamp !== "number"
+          t.gameId.length === 0 ||
+          t.gameId.length > MAX_TRIAL_ID_LEN ||
+          typeof t.timestamp !== "number" ||
+          !Number.isFinite(t.timestamp)
         ) {
+          continue;
+        }
+        const trialJson = JSON.stringify(t);
+        if (trialJson.length > MAX_TRIAL_JSON_BYTES) {
           continue;
         }
         validStmts.push(
           env.DB.prepare(
             `INSERT OR IGNORE INTO trial_events (sync_id, trial_id, profile_id, timestamp, trial_json)
              VALUES (?, ?, ?, ?, ?)`
-          ).bind(creds.syncId, t.id, t.profileId, Math.floor(t.timestamp), JSON.stringify(t))
+          ).bind(creds.syncId, t.id, t.profileId, Math.floor(t.timestamp), trialJson)
         );
         accepted++;
       }
@@ -1183,7 +1285,12 @@ function legalHtmlPage(title: string, bodyHtml: string): Response {
 </html>`;
   return new Response(html, {
     status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+    headers: {
+      ...SECURITY_HEADERS,
+      "Content-Security-Policy": LEGAL_PAGE_CSP,
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "public, max-age=3600",
+    },
   });
 }
 
