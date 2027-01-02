@@ -48,6 +48,7 @@ interface ParentDashboardProps {
   onLinkCloudFamily: (merged: FamilySpace) => void;
   onUnlinkCloud: () => void;
   onUpdateProfile: (profileId: string, updater: (p: ChildProfile) => ChildProfile) => void;
+  onUpdateFamilyPin: (pinHash: string) => void;
   onUpdateDefaultTheme: (theme: ThemeId) => void;
   onReplaceFamily: (next: FamilySpace) => void;
   onDeleteProfile: (profileId: string) => void;
@@ -79,6 +80,7 @@ export function ParentDashboard({
   onLinkCloudFamily,
   onUnlinkCloud,
   onUpdateProfile,
+  onUpdateFamilyPin,
   onUpdateDefaultTheme,
   onReplaceFamily,
   onDeleteProfile,
@@ -1498,32 +1500,19 @@ export function ParentDashboard({
             <div className="setting-row">
               <span>Parent PIN lock</span>
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                {profile.settings.parentPinHash ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn-soft"
-                      onClick={() => {
-                        setNewPin('');
-                        setPinDialogOpen(true);
-                      }}
-                    >
-                      <UiIcon name="key" size={16} />
-                      <span>Change PIN</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-quiet"
-                      onClick={() =>
-                        setGateAction({
-                          purpose: 'Confirm grown-up access to remove the Parent PIN.',
-                          run: () => patchSettings({ parentPinHash: undefined }, 'Parent PIN removed'),
-                        })
-                      }
-                    >
-                      Remove PIN
-                    </button>
-                  </>
+                {profile.settings.parentPinHash ||
+                family.profiles.some((p) => p.settings.parentPinHash) ? (
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={() => {
+                      setNewPin('');
+                      setPinDialogOpen(true);
+                    }}
+                  >
+                    <UiIcon name="key" size={16} />
+                    <span>Change PIN</span>
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -1665,11 +1654,11 @@ export function ParentDashboard({
 
       <ModalDialog
         open={pinDialogOpen}
-        title="Set 4-digit Parent PIN"
+        title="4-digit Parent PIN"
         onClose={() => setPinDialogOpen(false)}
       >
         <p style={{ color: 'var(--ink-secondary)' }}>
-          Adds a second check when entering Parent Mode by reversing {profile.name}'s picture key.
+          Required with a math check whenever opening Parent Mode.
         </p>
         <form
           className="field-group"
@@ -1677,10 +1666,9 @@ export function ParentDashboard({
           onSubmit={(e) => {
             e.preventDefault();
             if (newPin.length !== 4) return;
-            patchSettings(
-              { parentPinHash: hashParentPin(newPin, family.id) },
-              'Parent PIN saved'
-            );
+            soundEngine.playTap();
+            onUpdateFamilyPin(hashParentPin(newPin, family.id));
+            showNote('Parent PIN saved', 'good');
             setPinDialogOpen(false);
             setNewPin('');
           }}

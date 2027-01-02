@@ -192,12 +192,41 @@ test.describe('learnfun Production E2E Suite', () => {
     await expect(page.locator('button[aria-label^="Record voice"]')).toHaveCount(6);
     await page.getByRole('button', { name: 'Playroom' }).click();
 
-    // 7. Parent Mode via 7-digit Passcode Number -> 8-Domain Chart, Clinical Review, Sensory Presets
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    // 7. Open Parent Mode right from top-left player menu -> requires math problem + 4-digit PIN every time!
+    const WORD_NUM: Record<string, number> = {
+      thirteen: 13, fourteen: 14, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+      'twenty-three': 23, 'twenty-four': 24, four: 4, six: 6, seven: 7, eight: 8, nine: 9,
+    };
+    const solveMathAndSubmitPin = async (pin: string) => {
+      const promptText = (await page.locator('label[for="parent-gate-math"]').textContent()) ?? '';
+      const m = promptText.match(/What is ([a-z-]+) times ([a-z-]+)\?/i);
+      expect(m).not.toBeNull();
+      const product = WORD_NUM[m![1].toLowerCase()] * WORD_NUM[m![2].toLowerCase()];
+      await page.locator('#parent-gate-math').fill(String(product));
+      await page.locator('#parent-pin-unlock').fill(pin);
+      await page.locator('dialog[open] button[type="submit"]').click();
+    };
+
+    // First entry from top-left menu sets the 4-digit PIN alongside the math problem
+    await page.getByRole('button', { name: /Signed in as Mia/i }).click();
+    await page.getByRole('menuitem', { name: 'Parent Mode' }).click();
+    await solveMathAndSubmitPin('4829');
+    await expect(page.getByRole('heading', { name: /Parent Mode · Mia/i })).toBeVisible();
+
+    // Exit Parent -> sign back in as Mia -> verify Parent Mode from menu requires fresh math + saved PIN every time
+    await page.getByRole('button', { name: 'Exit Parent' }).click();
     await page.getByRole('button', { name: 'Number' }).click();
     await page.getByLabel('Enter the 7-digit passcode number').fill(miaCode);
-    await page.getByRole('button', { name: 'Sign in as parent' }).click();
+    await page.getByRole('button', { name: 'Sign in as student' }).click();
+    await expect(page.getByRole('button', { name: /Signed in as Mia/i })).toBeVisible();
 
+    await page.getByRole('button', { name: /Signed in as Mia/i }).click();
+    await page.getByRole('menuitem', { name: 'Parent Mode' }).click();
+    // Wrong PIN must be rejected even with right math
+    await solveMathAndSubmitPin('1111');
+    await expect(page.getByText(/Wrong 4-digit PIN/i)).toBeVisible();
+    // Correct fresh math + saved 4-digit PIN unlocks Parent Mode
+    await solveMathAndSubmitPin('4829');
     await expect(page.getByRole('heading', { name: /Parent Mode · Mia/i })).toBeVisible();
     await expect(
       page.getByRole('img', { name: /eight cognitive and social-emotional domain scores/i })

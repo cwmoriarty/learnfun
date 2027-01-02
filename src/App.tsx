@@ -13,6 +13,7 @@ import { buildFlowWave, updateDomainSkill, type FlowWaveStep } from './engine/ad
 import {
   appendTrial,
   createChildProfile,
+  hashParentPin,
   hydrateFamilySpaceFromIdb,
   loadFamilySpaceSync,
   saveFamilySpace,
@@ -121,7 +122,6 @@ export function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [joinSyncGateOpen, setJoinSyncGateOpen] = useState(false);
   const [joinSyncModalOpen, setJoinSyncModalOpen] = useState(false);
-  const [recoveryGateOpen, setRecoveryGateOpen] = useState(false);
   const [pendingPinProfile, setPendingPinProfile] = useState<ChildProfile | null>(null);
   const [revealedWonder, setRevealedWonder] = useState<WonderItem | null>(null);
   const [newlyUnlockedWorld, setNewlyUnlockedWorld] = useState<AdventureWorld | null>(null);
@@ -348,11 +348,17 @@ export function App() {
     age: number;
     pictureSequence: string[];
   }): Promise<{ ok: true } | { ok: false; error: string }> => {
-    const profile = createChildProfile({
+    const existingPinHash = familyRef.current.profiles.find(
+      (p) => p.settings.parentPinHash
+    )?.settings.parentPinHash;
+    const created = createChildProfile({
       ...data,
       familySalt: familyRef.current.id,
       theme: activeTheme,
     });
+    const profile: ChildProfile = existingPinHash
+      ? { ...created, settings: { ...created.settings, parentPinHash: existingPinHash } }
+      : created;
     const candidateFamily: FamilySpace = {
       ...familyRef.current,
       profiles: [...familyRef.current.profiles, profile],
@@ -405,11 +411,7 @@ export function App() {
     if (!matched) return;
 
     if (result.mode === 'parent') {
-      if (matched.settings.parentPinHash) {
-        setPendingPinProfile(matched);
-      } else {
-        setView({ kind: 'parent', profileId: matched.id });
-      }
+      setPendingPinProfile(matched);
     } else {
       rememberLocalChild(matched.id);
       setView({ kind: 'playroom', profileId: matched.id });
@@ -758,6 +760,19 @@ export function App() {
                     onClick={() => {
                       soundEngine.playTap();
                       setSwitcherOpen(false);
+                      setPendingPinProfile(activeProfile);
+                    }}
+                  >
+                    <UiIcon name="key" size={16} />
+                    <span>Parent Mode</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="player-switcher-action"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setSwitcherOpen(false);
                       setView({ kind: 'lock' });
                     }}
                   >
@@ -883,16 +898,18 @@ export function App() {
               setView({ kind: 'playroom', profileId: p.id });
             }}
             onLoginParent={(p) => {
-              if (p.settings.parentPinHash) {
-                setPendingPinProfile(p);
-              } else {
-                setView({ kind: 'parent', profileId: p.id });
-              }
+              setPendingPinProfile(p);
             }}
             onCloudLogin={handleCloudPasscodeLogin}
             onOpenOnboarding={() => setOnboardingOpen(true)}
             onOpenJoinSync={() => setJoinSyncGateOpen(true)}
-            onRequestParentRecovery={() => setRecoveryGateOpen(true)}
+            onRequestParentRecovery={() => {
+              if (family.profiles[0]) {
+                setPendingPinProfile(family.profiles[0]);
+              } else {
+                setOnboardingOpen(true);
+              }
+            }}
           />
         )}
 
@@ -1035,6 +1052,20 @@ export function App() {
                 profiles: prev.profiles.map((p) => (p.id === pid ? updater(p) : p)),
               }))
             }
+            onUpdateFamilyPin={(pinHash) => {
+              const now = Date.now();
+              commitFamily(
+                (prev) => ({
+                  ...prev,
+                  profiles: prev.profiles.map((p) => ({
+                    ...p,
+                    settings: { ...p.settings, parentPinHash: pinHash },
+                    updatedAt: now,
+                  })),
+                }),
+                { immediateCloud: true }
+              );
+            }}
             onUpdateDefaultTheme={(theme) =>
               commitFamily((prev) => ({ ...prev, defaultTheme: theme }))
             }
@@ -1080,8 +1111,10 @@ export function App() {
 
       <ParentPinModal
         open={pendingPinProfile !== null}
-        childName={pendingPinProfile?.name ?? ''}
-        expectedHash={pendingPinProfile?.settings.parentPinHash}
+        expectedHash={
+          pendingPinProfile?.settings.parentPinHash ??
+          family.profiles.find((p) => p.settings.parentPinHash)?.settings.parentPinHash
+        }
         familySalt={family.id}
         onCancel={() => setPendingPinProfile(null)}
         onUnlock={() => {
@@ -1089,9 +1122,20 @@ export function App() {
           setPendingPinProfile(null);
           if (target) setView({ kind: 'parent', profileId: target.id });
         }}
-        onForgotPin={() => {
+        onSaveNewPin={(newPin) => {
+          const target = pendingPinProfile;
+          const pinHash = hashParentPin(newPin, family.id);
+          const now = Date.now();
+          commitFamily((prev) => ({
+            ...prev,
+            profiles: prev.profiles.map((p) => ({
+              ...p,
+              settings: { ...p.settings, parentPinHash: pinHash },
+              updatedAt: now,
+            })),
+          }), { immediateCloud: true });
           setPendingPinProfile(null);
-          setRecoveryGateOpen(true);
+          if (target) setView({ kind: 'parent', profileId: target.id });
         }}
       />
 
@@ -1115,20 +1159,6 @@ export function App() {
           setView({ kind: 'lock' });
         }}
         onClose={() => setJoinSyncModalOpen(false)}
-      />
-
-      <ParentalGate
-        open={recoveryGateOpen}
-        purpose="Confirm grown-up access to open Parent Mode and view picture keys."
-        onCancel={() => setRecoveryGateOpen(false)}
-        onPass={() => {
-          setRecoveryGateOpen(false);
-          if (family.profiles[0]) {
-            setView({ kind: 'parent', profileId: family.profiles[0].id });
-          } else {
-            setOnboardingOpen(true);
-          }
-        }}
       />
 
       <CapsuleRevealDialog
