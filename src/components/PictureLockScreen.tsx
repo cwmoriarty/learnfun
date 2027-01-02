@@ -455,7 +455,7 @@ export function PictureLockScreen({
                   setStatus({ tone: 'neutral', text: '' });
                 }}
               >
-                Parent (reverse)
+                Parent
               </button>
               <button
                 type="button"
@@ -544,7 +544,7 @@ export function PictureLockScreen({
                   subtext={
                     !checkingCloud && status.tone === 'neutral' && !legacyMode
                       ? reverseMode
-                        ? 'Enter your child’s 5 pictures backwards.'
+                        ? 'Clothing · Letter · Vehicle · Food · Animal'
                         : 'Animal · Food · Vehicle · Letter · Clothing'
                       : undefined
                   }
