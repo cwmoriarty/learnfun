@@ -36,7 +36,13 @@ export function formatSyncCode(raw: string): string {
  * so the database only ever holds one-way SHA-256 sync_id and auth_hash values.
  */
 export function stripSyncSecretsForCloud(space: FamilySpace): FamilySpace {
-  const { syncCode: _omitCode, syncRevision: _omitRev, lastSyncedAt: _omitSync, ...rest } = space;
+  const {
+    syncCode: _omitCode,
+    familyPasscode: _omitPasscode,
+    syncRevision: _omitRev,
+    lastSyncedAt: _omitSync,
+    ...rest
+  } = space;
   return rest;
 }
 
@@ -112,12 +118,16 @@ export function mergeFamilySpaces(local: FamilySpace, remote: FamilySpace): Fami
     return {
       ...remote,
       syncCode: local.syncCode ?? remote.syncCode,
+      familyPasscode: local.familyPasscode ?? remote.familyPasscode,
+      claimedAt: local.claimedAt ?? remote.claimedAt,
     };
   }
   if (remote.updatedAt === 0 && remote.profiles.length === 0 && remote.trials.length === 0) {
     return {
       ...local,
       syncCode: local.syncCode ?? remote.syncCode,
+      familyPasscode: local.familyPasscode ?? remote.familyPasscode,
+      claimedAt: local.claimedAt ?? remote.claimedAt,
     };
   }
 
@@ -202,6 +212,12 @@ export function mergeFamilySpaces(local: FamilySpace, remote: FamilySpace): Fami
 
   const newerMeta = remote.updatedAt > local.updatedAt ? remote : local;
 
+  const claimedAtCandidates = [local.claimedAt, remote.claimedAt].filter(
+    (v): v is number => typeof v === 'number' && v > 0
+  );
+  const claimedAt =
+    claimedAtCandidates.length > 0 ? Math.min(...claimedAtCandidates) : undefined;
+
   return {
     id: canonicalId,
     label: newerMeta.label,
@@ -214,6 +230,8 @@ export function mergeFamilySpaces(local: FamilySpace, remote: FamilySpace): Fami
     trials: mergedTrials,
     deletedProfileIds: Object.keys(prunedDeleted).length > 0 ? prunedDeleted : undefined,
     syncCode: local.syncCode ?? remote.syncCode,
+    familyPasscode: remote.familyPasscode ?? local.familyPasscode,
+    claimedAt,
     syncRevision: Math.max(local.syncRevision ?? 0, remote.syncRevision ?? 0) || undefined,
     lastSyncedAt: Math.max(local.lastSyncedAt ?? 0, remote.lastSyncedAt ?? 0) || undefined,
     createdAt: Math.min(local.createdAt || Date.now(), remote.createdAt || Date.now()),

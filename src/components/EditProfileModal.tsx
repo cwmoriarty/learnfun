@@ -5,7 +5,6 @@ import {
   AVATAR_OPTIONS,
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
-  encodePasscodeNumber,
   generateRandomSequence,
   getBlockedFinalChoices,
   getPasscodeItemLabel,
@@ -76,8 +75,6 @@ export function EditProfileModal({
     return validateNewSequence(sequence, allProfiles, familySalt, profile.id);
   }, [changingKey, sequence, allProfiles, familySalt, profile]);
 
-  const newPasscodeNumber = useMemo(() => encodePasscodeNumber(sequence), [sequence]);
-
   if (!profile) return null;
 
   const canSave = name.trim().length > 0 && (!changingKey || keyValidation.valid);
@@ -86,7 +83,7 @@ export function EditProfileModal({
     if (sequence.length >= PASSWORD_LENGTH) return;
     if (sequence.length === PASSWORD_LENGTH - 1 && blockedFinal.has(picId)) {
       soundEngine.playNeutralTryAgain();
-      setHint('Pick a different ending picture so backwards opens Parent Mode without matching.');
+      setHint('Another sibling already uses that sequence. Pick a different clothing item.');
       return;
     }
     soundEngine.playStep(sequence.length);
@@ -318,13 +315,6 @@ export function EditProfileModal({
                   );
                 })}
               </div>
-
-              {newPasscodeNumber && (
-                <div className="passcode-number-box">
-                  <span className="passcode-number-label">New passcode number</span>
-                  <div className="passcode-number-value tabular">{newPasscodeNumber}</div>
-                </div>
-              )}
 
               {hint && (
                 <p role="status" style={{ fontSize: '0.86rem', color: 'var(--warn)', textAlign: 'center' }}>

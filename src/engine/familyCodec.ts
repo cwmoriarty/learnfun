@@ -386,6 +386,16 @@ export function importFamilyJson(
       ? obj.syncCode.trim().toUpperCase()
       : undefined;
 
+  const rawFamilyPasscode =
+    typeof obj.familyPasscode === 'string' && /^[2-9]\d{2}-\d{4}$/.test(obj.familyPasscode.trim())
+      ? obj.familyPasscode.trim()
+      : undefined;
+
+  const claimedAt =
+    typeof obj.claimedAt === 'number' && Number.isFinite(obj.claimedAt) && obj.claimedAt > 0
+      ? Math.floor(obj.claimedAt)
+      : undefined;
+
   const syncRevision =
     typeof obj.syncRevision === 'number' && Number.isFinite(obj.syncRevision) && obj.syncRevision >= 1
       ? Math.floor(obj.syncRevision)
@@ -407,6 +417,8 @@ export function importFamilyJson(
       trials: capTrialsFairly(trials),
       deletedProfileIds,
       syncCode: rawSyncCode,
+      familyPasscode: rawFamilyPasscode,
+      claimedAt,
       syncRevision,
       lastSyncedAt,
       createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : Date.now(),

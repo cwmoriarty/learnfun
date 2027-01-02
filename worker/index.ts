@@ -13,10 +13,20 @@ import {
   isValidLoginSequence,
   isValidStoredProfileSequence,
 } from "../src/engine/pictureAuth";
+import {
+  FAMILY_PASSCODE_MAX,
+  FAMILY_PASSCODE_MIN,
+  formatFamilyPasscode,
+  isLegacyChildNumberRange,
+  isValidFamilyPasscodeFormat,
+  normalizeFamilyPasscode,
+} from "../src/engine/familyPasscode";
 import type { FamilySpace, TrialRecord } from "../src/types/models";
 
 const MAX_BODY_BYTES = 2_000_000;
 const PASSCODE_DOMAIN_PEPPER = "learnfun-global-passcode-v1";
+const FAMILY_PASSCODE_PEPPER = "learnfun-family-passcode-v1";
+const FAMILY_PIN_PEPPER = "learnfun-family-pin-v1";
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_FAILS = 10;
 const REGISTER_RATE_LIMIT_MAX = 30;
@@ -56,6 +66,16 @@ interface PasscodeRegistryRow {
   sync_code: string;
   profile_id: string;
   created_at: number;
+  updated_at: number;
+}
+
+interface FamilyPasscodeRow {
+  passcode_hash: string;
+  sync_id: string;
+  sync_code: string;
+  family_passcode: string;
+  pin_hash: string;
+  claimed_at: number;
   updated_at: number;
 }
 
@@ -195,6 +215,83 @@ function generateSyncCode(): string {
   return formatSyncCode(out);
 }
 
+/**
+ * Generates an unbiased cryptographically random 7-digit Family Passcode
+ * in `200-0000`..`999-9999` (8,000,000 unique grown-up family codes).
+ */
+function generateFamilyPasscode(): string {
+  const span = FAMILY_PASSCODE_MAX - FAMILY_PASSCODE_MIN + 1;
+  const maxUnbiased = Math.floor(0x1_0000_0000 / span) * span;
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < maxUnbiased) {
+      return formatFamilyPasscode(String(FAMILY_PASSCODE_MIN + (buf[0] % span)));
+    }
+  }
+}
+
+async function hashFamilyPasscode(raw: string): Promise<string> {
+  return sha256Hex(`${FAMILY_PASSCODE_PEPPER}::${normalizeFamilyPasscode(raw)}`);
+}
+
+async function hashFamilyPin(syncId: string, pin: string): Promise<string> {
+  return sha256Hex(`${FAMILY_PIN_PEPPER}::${syncId}::${pin.trim()}`);
+}
+
+function isValidFourDigitPin(raw: unknown): raw is string {
+  return typeof raw === "string" && /^\d{4}$/.test(raw.trim());
+}
+
+async function getFamilyPasscodeMeta(
+  env: WorkerEnv,
+  syncId: string
+): Promise<{ familyPasscode: string; claimedAt: number } | null> {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT family_passcode, claimed_at FROM family_passcodes WHERE sync_id = ? LIMIT 1`
+    )
+      .bind(syncId)
+      .first<{ family_passcode: string; claimed_at: number }>();
+    if (!row) return null;
+    return { familyPasscode: row.family_passcode, claimedAt: row.claimed_at };
+  } catch {
+    return null;
+  }
+}
+
+async function insertUniqueFamilyPasscode(
+  env: WorkerEnv,
+  syncId: string,
+  formattedSyncCode: string,
+  pinHash: string,
+  now: number
+): Promise<string | null> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const candidate = generateFamilyPasscode();
+    const passcodeHash = await hashFamilyPasscode(candidate);
+    try {
+      await env.DB.prepare(
+        `INSERT INTO family_passcodes
+         (passcode_hash, sync_id, sync_code, family_passcode, pin_hash, claimed_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(passcodeHash, syncId, formattedSyncCode, candidate, pinHash, now, now)
+        .run();
+      return candidate;
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        // Check if sync_id already received a passcode concurrently
+        const existing = await getFamilyPasscodeMeta(env, syncId);
+        if (existing) return existing.familyPasscode;
+        continue;
+      }
+      throw err;
+    }
+  }
+  return null;
+}
+
 /** Constant-time secret hash comparison via fixed-size SHA-256 digest + timingSafeEqual. */
 async function timingSafeHexEqual(provided: string, expected: string): Promise<boolean> {
   const encoder = new TextEncoder();
@@ -202,7 +299,18 @@ async function timingSafeHexEqual(provided: string, expected: string): Promise<b
     crypto.subtle.digest("SHA-256", encoder.encode(provided)),
     crypto.subtle.digest("SHA-256", encoder.encode(expected)),
   ]);
-  return crypto.subtle.timingSafeEqual(a, b);
+  const subtle = crypto.subtle as SubtleCrypto & {
+    timingSafeEqual?: (x: ArrayBuffer, y: ArrayBuffer) => boolean;
+  };
+  if (typeof subtle.timingSafeEqual === "function") {
+    return subtle.timingSafeEqual(a, b);
+  }
+  const va = new Uint8Array(a);
+  const vb = new Uint8Array(b);
+  if (va.length !== vb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < va.length; i++) diff |= va[i] ^ vb[i];
+  return diff === 0;
 }
 
 function extractBearerCode(request: Request): string | null {
@@ -876,13 +984,14 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
     }
 
     const inputHash = await sha256Hex(`${PASSCODE_DOMAIN_PEPPER}::${seqCheck.sequence.join(">")}`);
+    // Kid sign-in only (forward 5-picture passcode; reversed grown-up picture pass is retired)
     const regRow = await env.DB.prepare(
       `SELECT forward_hash, reverse_hash, sync_id, sync_code, profile_id, created_at, updated_at
        FROM passcode_registry
-       WHERE forward_hash = ? OR reverse_hash = ?
+       WHERE forward_hash = ?
        LIMIT 1`
     )
-      .bind(inputHash, inputHash)
+      .bind(inputHash)
       .first<PasscodeRegistryRow>();
 
     if (!regRow) {
@@ -938,12 +1047,12 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
     }
 
     await clearFailedLogin(env, ipHash);
-    const mode = regRow.forward_hash === inputHash ? "child" : "parent";
+    const familyMeta = await getFamilyPasscodeMeta(env, regRow.sync_id);
 
     console.log(
       JSON.stringify({
         event: "passcode_login",
-        mode,
+        mode: "child",
         revision: spaceRow.revision,
         profiles: cleanFamily.profiles.length,
       })
@@ -951,13 +1060,420 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
 
     return jsonResponse(request, {
       ok: true,
-      mode,
+      mode: "child",
       profileId: matchedProfile.id,
       syncCode: regRow.sync_code,
+      familyPasscode: familyMeta?.familyPasscode,
+      claimedAt: familyMeta?.claimedAt ?? cleanFamily.claimedAt,
       revision: spaceRow.revision,
       updatedAt: spaceRow.updated_at,
       family: cleanFamily,
     });
+  }
+
+  // =========================================================================
+  // Grown-up Family Account Claim / Registration (issues 7-digit Family Passcode)
+  // =========================================================================
+  if (path === "/api/family/claim" && request.method === "POST") {
+    const now = Date.now();
+    if (!(await enforceEdgeRateLimit(request, env, "claim"))) {
+      return jsonResponse(
+        request,
+        { ok: false, reason: "rate_limited", error: "Too many requests right now. Wait a few minutes." },
+        429
+      );
+    }
+    const claimIpHash = `claim::${await getClientIpHash(request)}`;
+    if (await isRateLimited(env, claimIpHash, now, CREATE_RATE_LIMIT_MAX)) {
+      return jsonResponse(
+        request,
+        { ok: false, reason: "rate_limited", error: "Too many requests right now. Wait a few minutes." },
+        429
+      );
+    }
+
+    const body = await readBoundedJson(request);
+    if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
+
+    if (!isValidFourDigitPin(body.data.pin)) {
+      return jsonResponse(request, { ok: false, error: "Choose a 4-digit number PIN." }, 400);
+    }
+    const pin = body.data.pin.trim();
+
+    const validated = parseValidatedFamily(body.data.family);
+    if (!validated.ok) return jsonResponse(request, { ok: false, error: validated.error }, 400);
+
+    const rawLabel = typeof body.data.familyLabel === "string" ? body.data.familyLabel.trim().slice(0, 48) : "";
+    const familyLabel = rawLabel || validated.family.label || "My Family";
+    const rawBearer = extractBearerCode(request);
+
+    // Case A: Claiming an existing synced family (e.g. kids already playing on this device)
+    if (rawBearer) {
+      const creds = await deriveSyncCredentials(rawBearer);
+      if (!creds) {
+        return jsonResponse(request, { ok: false, error: "Invalid sync credentials." }, 400);
+      }
+
+      let currentRow = await env.DB.prepare(
+        `SELECT sync_id, auth_hash, family_id, revision, plan, payload_json, profile_count, trial_count, created_at, updated_at
+         FROM family_spaces
+         WHERE sync_id = ?`
+      )
+        .bind(creds.syncId)
+        .first<FamilySpaceRow>();
+
+      if (currentRow) {
+        const validAuth = await timingSafeHexEqual(creds.authHash, currentRow.auth_hash);
+        if (!validAuth) {
+          return jsonResponse(request, { ok: false, error: "Unauthorized." }, 401);
+        }
+
+        const pinHash = await hashFamilyPin(creds.syncId, pin);
+        const existingPass = await env.DB.prepare(
+          `SELECT family_passcode, claimed_at FROM family_passcodes WHERE sync_id = ? LIMIT 1`
+        )
+          .bind(creds.syncId)
+          .first<{ family_passcode: string; claimed_at: number }>();
+
+        const claimedAt = existingPass?.claimed_at ?? now;
+        let familyPasscode: string | null = existingPass?.family_passcode ?? null;
+
+        if (existingPass) {
+          await env.DB.prepare(
+            `UPDATE family_passcodes SET pin_hash = ?, updated_at = ? WHERE sync_id = ?`
+          )
+            .bind(pinHash, now, creds.syncId)
+            .run();
+        } else {
+          familyPasscode = await insertUniqueFamilyPasscode(
+            env,
+            creds.syncId,
+            creds.formatted,
+            pinHash,
+            claimedAt
+          );
+        }
+
+        if (!familyPasscode) {
+          return jsonResponse(request, { ok: false, error: "Could not issue family passcode. Try again." }, 500);
+        }
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (!currentRow) break;
+          const storedParsed = importFamilyJson(currentRow.payload_json);
+          const merged = storedParsed.ok
+            ? stripSyncSecretsForCloud(mergeFamilySpaces(validated.family, storedParsed.family))
+            : validated.family;
+          const hydrated = await hydrateDeltaTrials(env, creds.syncId, merged);
+          const nextUpdatedAt = Math.max(now, hydrated.updatedAt);
+          const finalFamily: FamilySpace = {
+            ...hydrated,
+            label: familyLabel,
+            claimedAt,
+            updatedAt: nextUpdatedAt,
+          };
+          const nextRevision = currentRow.revision + 1;
+
+          const updateResult = await env.DB.prepare(
+            `UPDATE family_spaces
+             SET family_id = ?, revision = ?, plan = ?, payload_json = ?, profile_count = ?, trial_count = ?, updated_at = ?
+             WHERE sync_id = ? AND revision = ?`
+          )
+            .bind(
+              finalFamily.id,
+              nextRevision,
+              finalFamily.plan,
+              JSON.stringify(finalFamily),
+              finalFamily.profiles.length,
+              finalFamily.trials.length,
+              nextUpdatedAt,
+              creds.syncId,
+              currentRow.revision
+            )
+            .run();
+
+          if ((updateResult.meta?.changes ?? 0) > 0) {
+            await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, finalFamily, now);
+            await pruneFoldedAndDeletedTrials(env, creds.syncId, finalFamily);
+            await recordRateLimitHit(env, claimIpHash, now);
+
+            console.log(
+              JSON.stringify({
+                event: "family_claim_existing",
+                revision: nextRevision,
+                profiles: finalFamily.profiles.length,
+              })
+            );
+
+            return jsonResponse(request, {
+              ok: true,
+              familyPasscode,
+              syncCode: creds.formatted,
+              claimedAt,
+              revision: nextRevision,
+              updatedAt: nextUpdatedAt,
+              family: finalFamily,
+            });
+          }
+
+          currentRow = await env.DB.prepare(
+            `SELECT sync_id, auth_hash, family_id, revision, plan, payload_json, profile_count, trial_count, created_at, updated_at
+             FROM family_spaces
+             WHERE sync_id = ?`
+          )
+            .bind(creds.syncId)
+            .first<FamilySpaceRow>();
+        }
+
+        return jsonResponse(request, { ok: false, error: "Sync conflict — please try again." }, 409);
+      }
+    }
+
+    // Case B: Brand-new family registration (or first-time cloud sync of a local device)
+    const syncCode = generateSyncCode();
+    const creds = await deriveSyncCredentials(syncCode);
+    if (!creds) {
+      return jsonResponse(request, { ok: false, error: "Could not create family space." }, 500);
+    }
+
+    const cleanFamily: FamilySpace = {
+      ...validated.family,
+      label: familyLabel,
+      claimedAt: now,
+      updatedAt: Math.max(now, validated.family.updatedAt),
+    };
+
+    const pinHash = await hashFamilyPin(creds.syncId, pin);
+
+    await env.DB.prepare(
+      `INSERT INTO family_spaces
+       (sync_id, auth_hash, family_id, revision, plan, payload_json, profile_count, trial_count, created_at, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        creds.syncId,
+        creds.authHash,
+        cleanFamily.id,
+        cleanFamily.plan,
+        JSON.stringify(cleanFamily),
+        cleanFamily.profiles.length,
+        cleanFamily.trials.length,
+        now,
+        cleanFamily.updatedAt
+      )
+      .run();
+
+    const familyPasscode = await insertUniqueFamilyPasscode(
+      env,
+      creds.syncId,
+      creds.formatted,
+      pinHash,
+      now
+    );
+
+    if (!familyPasscode) {
+      await env.DB.prepare(`DELETE FROM family_spaces WHERE sync_id = ?`).bind(creds.syncId).run();
+      return jsonResponse(request, { ok: false, error: "Could not issue family passcode. Try again." }, 500);
+    }
+
+    await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, cleanFamily, now);
+    await recordRateLimitHit(env, claimIpHash, now);
+
+    console.log(
+      JSON.stringify({
+        event: "family_claim_new",
+        profiles: cleanFamily.profiles.length,
+      })
+    );
+
+    return jsonResponse(
+      request,
+      {
+        ok: true,
+        familyPasscode,
+        syncCode: creds.formatted,
+        claimedAt: now,
+        revision: 1,
+        updatedAt: cleanFamily.updatedAt,
+        family: cleanFamily,
+      },
+      201
+    );
+  }
+
+  // =========================================================================
+  // Grown-up 7-Digit Family Passcode + 4-Digit PIN Login (works on any device)
+  // =========================================================================
+  if (path === "/api/family/login" && request.method === "POST") {
+    const now = Date.now();
+    if (!(await enforceEdgeRateLimit(request, env, "family_login"))) {
+      return jsonResponse(
+        request,
+        { ok: false, reason: "rate_limited", error: "Too many tries right now. Wait a few minutes and try again." },
+        429
+      );
+    }
+    const ipHash = `famlogin::${await getClientIpHash(request)}`;
+    if (await isRateLimited(env, ipHash, now)) {
+      return jsonResponse(
+        request,
+        { ok: false, reason: "rate_limited", error: "Too many tries right now. Wait a few minutes and try again." },
+        429
+      );
+    }
+
+    const body = await readBoundedJson(request);
+    if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
+
+    const rawPasscode = typeof body.data.passcode === "string" ? body.data.passcode : "";
+    if (isLegacyChildNumberRange(rawPasscode)) {
+      return jsonResponse(
+        request,
+        {
+          ok: false,
+          reason: "legacy_child_number",
+          error:
+            "That looks like a child's picture number. Sign in with their 5 pictures, then tap Claim family account to get your 7-digit Family Passcode.",
+        },
+        400
+      );
+    }
+
+    if (!isValidFamilyPasscodeFormat(rawPasscode) || !isValidFourDigitPin(body.data.pin)) {
+      await recordFailedLogin(env, ipHash, now);
+      return jsonResponse(
+        request,
+        { ok: false, reason: "invalid_credentials", error: "Enter your 7-digit family passcode and 4-digit PIN." },
+        400
+      );
+    }
+
+    const passcodeHash = await hashFamilyPasscode(rawPasscode);
+    const passRow = await env.DB.prepare(
+      `SELECT passcode_hash, sync_id, sync_code, family_passcode, pin_hash, claimed_at, updated_at
+       FROM family_passcodes
+       WHERE passcode_hash = ?
+       LIMIT 1`
+    )
+      .bind(passcodeHash)
+      .first<FamilyPasscodeRow>();
+
+    if (!passRow) {
+      await recordFailedLogin(env, ipHash, now);
+      return jsonResponse(
+        request,
+        { ok: false, reason: "invalid_credentials", error: "Family passcode or PIN didn't match. Check both and try again." },
+        401
+      );
+    }
+
+    const providedPinHash = await hashFamilyPin(passRow.sync_id, body.data.pin.trim());
+    const pinMatches = await timingSafeHexEqual(providedPinHash, passRow.pin_hash);
+    if (!pinMatches) {
+      await recordFailedLogin(env, ipHash, now);
+      return jsonResponse(
+        request,
+        { ok: false, reason: "invalid_credentials", error: "Family passcode or PIN didn't match. Check both and try again." },
+        401
+      );
+    }
+
+    const spaceRow = await env.DB.prepare(
+      `SELECT sync_id, auth_hash, family_id, revision, plan, payload_json, profile_count, trial_count, created_at, updated_at
+       FROM family_spaces
+       WHERE sync_id = ?`
+    )
+      .bind(passRow.sync_id)
+      .first<FamilySpaceRow>();
+
+    if (!spaceRow) {
+      await env.DB.prepare(`DELETE FROM family_passcodes WHERE passcode_hash = ?`)
+        .bind(passRow.passcode_hash)
+        .run();
+      await recordFailedLogin(env, ipHash, now);
+      return jsonResponse(
+        request,
+        { ok: false, reason: "not_found", error: "Family account not found." },
+        404
+      );
+    }
+
+    const parsed = importFamilyJson(spaceRow.payload_json);
+    if (!parsed.ok) {
+      return jsonResponse(request, { ok: false, error: "Stored cloud data could not be read." }, 500);
+    }
+
+    const cleanFamily = await hydrateDeltaTrials(
+      env,
+      passRow.sync_id,
+      stripSyncSecretsForCloud(parsed.family)
+    );
+    await clearFailedLogin(env, ipHash);
+
+    console.log(
+      JSON.stringify({
+        event: "family_login",
+        revision: spaceRow.revision,
+        profiles: cleanFamily.profiles.length,
+      })
+    );
+
+    return jsonResponse(request, {
+      ok: true,
+      familyPasscode: passRow.family_passcode,
+      syncCode: passRow.sync_code,
+      claimedAt: passRow.claimed_at,
+      revision: spaceRow.revision,
+      updatedAt: spaceRow.updated_at,
+      family: {
+        ...cleanFamily,
+        claimedAt: cleanFamily.claimedAt ?? passRow.claimed_at,
+      },
+    });
+  }
+
+  // =========================================================================
+  // Sync updated 4-digit Parent PIN to D1 (authenticated Bearer syncCode)
+  // =========================================================================
+  if (path === "/api/family/pin" && request.method === "POST") {
+    const rawCode = extractBearerCode(request);
+    if (!rawCode) {
+      return jsonResponse(request, { ok: false, error: "Missing sync credentials." }, 401);
+    }
+    const creds = await deriveSyncCredentials(rawCode);
+    if (!creds) {
+      return jsonResponse(request, { ok: false, error: "Invalid sync credentials." }, 400);
+    }
+
+    const row = await env.DB.prepare(
+      `SELECT sync_id, auth_hash FROM family_spaces WHERE sync_id = ?`
+    )
+      .bind(creds.syncId)
+      .first<{ sync_id: string; auth_hash: string }>();
+
+    if (!row) {
+      return jsonResponse(request, { ok: false, error: "Family space not found." }, 404);
+    }
+    const validAuth = await timingSafeHexEqual(creds.authHash, row.auth_hash);
+    if (!validAuth) {
+      return jsonResponse(request, { ok: false, error: "Unauthorized." }, 401);
+    }
+
+    const body = await readBoundedJson(request);
+    if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
+    if (!isValidFourDigitPin(body.data.pin)) {
+      return jsonResponse(request, { ok: false, error: "PIN must be 4 digits." }, 400);
+    }
+
+    const now = Date.now();
+    const pinHash = await hashFamilyPin(creds.syncId, body.data.pin.trim());
+    await env.DB.prepare(
+      `UPDATE family_passcodes SET pin_hash = ?, updated_at = ? WHERE sync_id = ?`
+    )
+      .bind(pinHash, now, creds.syncId)
+      .run();
+
+    return jsonResponse(request, { ok: true, updatedAt: now });
   }
 
   // =========================================================================
@@ -1084,6 +1600,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         creds.syncId,
         stripSyncSecretsForCloud(parsed.family)
       );
+      const familyMeta = await getFamilyPasscodeMeta(env, creds.syncId);
 
       console.log(
         JSON.stringify({
@@ -1097,6 +1614,8 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         ok: true,
         revision: row.revision,
         updatedAt: row.updated_at,
+        familyPasscode: familyMeta?.familyPasscode,
+        claimedAt: familyMeta?.claimedAt ?? clean.claimedAt,
         family: clean,
       });
     }
@@ -1248,6 +1767,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
     if (path === "/api/sync/space" && request.method === "DELETE") {
       await env.DB.batch([
         env.DB.prepare(`DELETE FROM trial_events WHERE sync_id = ?`).bind(creds.syncId),
+        env.DB.prepare(`DELETE FROM family_passcodes WHERE sync_id = ?`).bind(creds.syncId),
         env.DB.prepare(`DELETE FROM passcode_registry WHERE sync_id = ?`).bind(creds.syncId),
         env.DB.prepare(`DELETE FROM family_spaces WHERE sync_id = ?`).bind(creds.syncId),
       ]);
@@ -1325,7 +1845,7 @@ export default {
         <h2>Educational Tool &mdash; Not a Clinical Diagnosis</h2>
         <p>learnfun provides evidence-informed puzzles, open-ended creative play, social-emotional activities, and parent observation summaries for ages 4&ndash;10. Domain indices, 2e asynchronous notes, and reaction-time variability metrics are <strong>educational observations</strong> intended to inform parent and clinician conversations and do not constitute a medical, psychological, or educational diagnosis.</p>
         <h2>Family Accounts &amp; Backwards Compatibility</h2>
-        <p>Parents are responsible for safeguarding their family's 7-digit passcode number and 16-character Family Sync Code. You retain full ownership of your exported family backups and may delete cloud data at any time.</p>`
+        <p>Parents are responsible for safeguarding their 7-digit Family Passcode and 4-digit Parent PIN. You retain full ownership of your exported family backups and may delete cloud data at any time.</p>`
       );
     }
 

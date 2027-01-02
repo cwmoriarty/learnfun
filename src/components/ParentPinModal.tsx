@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { ModalDialog } from './ModalDialog';
 import { verifyParentPin } from '../engine/storage';
 
@@ -28,9 +28,8 @@ interface ParentPinModalProps {
 
 /**
  * Combined randomized math problem + 4-digit Parent PIN gate shown every time
- * Parent Mode is opened.
- * - First time (no PIN saved yet): solves math problem + sets a 4-digit Parent PIN.
- * - Every subsequent time: solves a fresh math problem + enters the 4-digit Parent PIN.
+ * Parent Mode is opened on a claimed/signed-in device.
+ * - Solves a fresh math problem + enters the 4-digit Parent PIN.
  * - Includes an inline "Reset PIN" path guarded by a fresh math check.
  */
 export function ParentPinModal({
@@ -66,8 +65,14 @@ function ParentPinForm({
   const [attemptSeed, setAttemptSeed] = useState(() => Math.floor(Math.random() * 10000));
   const [mathAnswer, setMathAnswer] = useState('');
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [error, setError] = useState('');
+  const [invalidField, setInvalidField] = useState<'math' | 'pin' | null>(null);
+
+  const mathRef = useRef<HTMLInputElement>(null);
+  const pinRef = useRef<HTMLInputElement>(null);
+  const errorId = useId();
 
   const isCreatingPin = !expectedHash || resetMode;
 
@@ -84,15 +89,20 @@ function ParentPinForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (Number(mathAnswer.trim()) !== challenge.expected) {
+    const cleanMath = mathAnswer.replace(/\D/g, '');
+    if (!cleanMath || Number(cleanMath) !== challenge.expected) {
       setError('Not quite on the math problem. Try this fresh one.');
+      setInvalidField('math');
       setMathAnswer('');
       setAttemptSeed((s) => s + 17);
+      mathRef.current?.focus();
       return;
     }
 
     if (pin.length !== 4) {
       setError('Enter a 4-digit number PIN.');
+      setInvalidField('pin');
+      pinRef.current?.focus();
       return;
     }
 
@@ -105,9 +115,11 @@ function ParentPinForm({
       onUnlock();
     } else {
       setError('Wrong 4-digit PIN. Try again.');
+      setInvalidField('pin');
       setPin('');
       setMathAnswer('');
       setAttemptSeed((s) => s + 23);
+      mathRef.current?.focus();
     }
   };
 
@@ -121,21 +133,28 @@ function ParentPinForm({
             : 'Solve the math problem and enter your 4-digit PIN.'}
       </p>
 
-      <form onSubmit={handleSubmit} className="field-group" style={{ gap: 'var(--space-3)' }}>
+      <form onSubmit={handleSubmit} noValidate className="field-group" style={{ gap: 'var(--space-3)' }}>
         <div className="field-group" style={{ gap: 6 }}>
           <label htmlFor="parent-gate-math" style={{ fontWeight: 600 }}>
             {challenge.prompt}
           </label>
           <input
+            ref={mathRef}
             id="parent-gate-math"
-            type="number"
+            name="math-check"
+            type="text"
             inputMode="numeric"
+            autoComplete="off"
+            enterKeyHint="next"
             value={mathAnswer}
             onChange={(e) => {
-              setMathAnswer(e.target.value);
+              setMathAnswer(e.target.value.replace(/\D/g, '').slice(0, 4));
               setError('');
+              setInvalidField(null);
             }}
             placeholder="Math answer"
+            aria-invalid={invalidField === 'math' ? 'true' : 'false'}
+            aria-describedby={invalidField === 'math' ? errorId : undefined}
             data-autofocus=""
             autoFocus
             required
@@ -143,28 +162,44 @@ function ParentPinForm({
         </div>
 
         <div className="field-group" style={{ gap: 6 }}>
-          <label htmlFor="parent-pin-unlock" style={{ fontWeight: 600 }}>
-            {isCreatingPin ? 'Choose 4-digit PIN' : '4-digit PIN'}
-          </label>
+          <div className="field-label-row">
+            <label htmlFor="parent-pin-unlock" style={{ fontWeight: 600 }}>
+              {isCreatingPin ? 'Choose 4-digit PIN' : '4-digit PIN'}
+            </label>
+            <button
+              type="button"
+              className="pin-toggle-btn"
+              aria-pressed={showPin}
+              onClick={() => setShowPin((s) => !s)}
+            >
+              {showPin ? 'Hide' : 'Show'}
+            </button>
+          </div>
           <input
+            ref={pinRef}
             id="parent-pin-unlock"
-            type="password"
+            name="parent-pin"
+            type={showPin ? 'text' : 'password'}
             autoComplete={isCreatingPin ? 'new-password' : 'current-password'}
             inputMode="numeric"
             pattern="[0-9]{4}"
             maxLength={4}
+            enterKeyHint="done"
             value={pin}
             onChange={(e) => {
               setPin(e.target.value.replace(/\D/g, '').slice(0, 4));
               setError('');
+              setInvalidField(null);
             }}
             placeholder="••••"
+            aria-invalid={invalidField === 'pin' ? 'true' : 'false'}
+            aria-describedby={invalidField === 'pin' ? errorId : undefined}
             required
           />
         </div>
 
         {error && (
-          <p role="alert" style={{ color: 'var(--alert)', fontSize: '0.88rem' }}>
+          <p id={errorId} role="alert" style={{ color: 'var(--alert)', fontSize: '0.88rem' }}>
             {error}
           </p>
         )}
@@ -188,6 +223,7 @@ function ParentPinForm({
                 setPin('');
                 setMathAnswer('');
                 setError('');
+                setInvalidField(null);
                 setAttemptSeed((s) => s + 29);
               }}
             >
@@ -201,6 +237,7 @@ function ParentPinForm({
                 setResetMode(false);
                 setPin('');
                 setError('');
+                setInvalidField(null);
               }}
             >
               Back to PIN
@@ -212,11 +249,7 @@ function ParentPinForm({
             <button type="button" className="btn-quiet" onClick={onCancel}>
               Cancel
             </button>
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={mathAnswer.trim().length === 0 || pin.length !== 4}
-            >
+            <button type="submit" className="btn-primary">
               {isCreatingPin ? 'Save PIN & Open' : 'Open Parent Mode'}
             </button>
           </div>

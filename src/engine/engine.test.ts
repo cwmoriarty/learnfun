@@ -55,6 +55,12 @@ import {
   normalizeSyncCode,
   stripSyncSecretsForCloud,
 } from './merge';
+import {
+  formatFamilyPasscode,
+  isLegacyChildNumberRange,
+  isValidFamilyPasscodeFormat,
+  normalizeFamilyPasscode,
+} from './familyPasscode';
 import type { TrialRecord } from '../types/models';
 
 describe('Picture Password Auth (non-palindromic & collision-safe)', () => {
@@ -785,5 +791,31 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
     expect(generateMatrixPuzzle(4, 17).size).toBe(2);
     expect(generateMatrixPuzzle(5, 17).size).toBe(3);
     expect(generateMatrixPuzzle(10, 17).size).toBe(3);
+  });
+
+  it('validates grown-up 7-digit Family Passcodes (200-0000..999-9999) disjoint from child numbers and preserves claimedAt in codec/merge', () => {
+    expect(formatFamilyPasscode('4829104')).toBe('482-9104');
+    expect(normalizeFamilyPasscode('482-9104')).toBe('4829104');
+    expect(isValidFamilyPasscodeFormat('200-0000')).toBe(true);
+    expect(isValidFamilyPasscodeFormat('999-9999')).toBe(true);
+    expect(isValidFamilyPasscodeFormat('104-8575')).toBe(false);
+    expect(isValidFamilyPasscodeFormat('000-0000')).toBe(false);
+    expect(isLegacyChildNumberRange('001-3713')).toBe(true);
+    expect(isLegacyChildNumberRange('104-8575')).toBe(true);
+    expect(isLegacyChildNumberRange('200-0000')).toBe(false);
+
+    const fam = createInitialFamilySpace();
+    fam.familyPasscode = '583-4219';
+    fam.claimedAt = 1798850000000;
+    const stripped = stripSyncSecretsForCloud(fam);
+    expect(stripped.familyPasscode).toBeUndefined();
+    expect(stripped.claimedAt).toBe(1798850000000);
+
+    const roundTripped = importFamilyJson(exportFamilyJson(fam));
+    expect(roundTripped.ok).toBe(true);
+    if (roundTripped.ok) {
+      expect(roundTripped.family.familyPasscode).toBe('583-4219');
+      expect(roundTripped.family.claimedAt).toBe(1798850000000);
+    }
   });
 });

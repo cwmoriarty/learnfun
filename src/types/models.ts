@@ -152,6 +152,10 @@ export interface FamilySpace {
   deletedProfileIds?: Record<string, number>;
   /** Local-only sync key stored on paired devices (stripped before persisting payload_json in D1) */
   syncCode?: string;
+  /** Grown-up 7-digit Family Passcode (`200-0000`..`999-9999`), stripped before writing payload_json */
+  familyPasscode?: string;
+  /** Timestamp (ms) when a grown-up claimed & registered this family account */
+  claimedAt?: number;
   /** Monotonic server revision from Cloudflare D1 */
   syncRevision?: number;
   /** Timestamp (ms) of last successful cloud sync */

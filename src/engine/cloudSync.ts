@@ -25,6 +25,8 @@ interface SyncApiPayload {
   error?: string;
   reason?: string;
   syncCode?: string;
+  familyPasscode?: string;
+  claimedAt?: number;
   revision?: number;
   updatedAt?: number;
   family?: unknown;
@@ -265,6 +267,8 @@ export async function pullCloudFamily(localFamily: FamilySpace): Promise<
   const nextFamily: FamilySpace = {
     ...merged,
     syncCode: localFamily.syncCode,
+    familyPasscode: res.data.familyPasscode ?? merged.familyPasscode,
+    claimedAt: res.data.claimedAt ?? merged.claimedAt,
     syncRevision: revision,
     lastSyncedAt: now,
   };
@@ -460,10 +464,160 @@ export async function loginWithPasscodeInCloud(sequence: string[]): Promise<
     family: {
       ...remote,
       syncCode,
+      familyPasscode: res.data.familyPasscode ?? remote.familyPasscode,
+      claimedAt: res.data.claimedAt ?? remote.claimedAt,
       syncRevision: revision,
       lastSyncedAt: Date.now(),
     },
   };
+}
+
+/**
+ * Claims an existing child's family or registers a brand-new family account in Cloudflare D1,
+ * issuing a permanent 7-digit Grown-up Family Passcode (`200-0000`..`999-9999`) paired with
+ * the grown-up's 4-digit Parent PIN.
+ */
+export async function claimCloudFamily(
+  localFamily: FamilySpace,
+  pin: string,
+  familyLabel?: string
+): Promise<
+  | {
+      ok: true;
+      familyPasscode: string;
+      syncCode: string;
+      claimedAt: number;
+      revision: number;
+      family: FamilySpace;
+    }
+  | { ok: false; error: string; offline: boolean }
+> {
+  const payloadFamily = stripSyncSecretsForCloud({
+    ...localFamily,
+    updatedAt: Math.max(Date.now(), localFamily.updatedAt),
+  });
+
+  const res = await fetchSyncApi('/api/family/claim', {
+    method: 'POST',
+    syncCode: localFamily.syncCode,
+    body: {
+      family: payloadFamily,
+      pin: pin.trim(),
+      familyLabel: familyLabel?.trim() || undefined,
+    },
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error, offline: res.offline };
+  }
+
+  const familyPasscode = res.data.familyPasscode ?? '';
+  const syncCode = res.data.syncCode ? formatSyncCode(res.data.syncCode) : localFamily.syncCode ?? '';
+  const remote = parseRemoteFamily(res.data.family);
+  if (!familyPasscode || !syncCode || !remote) {
+    return { ok: false, error: 'Unexpected response from server.', offline: false };
+  }
+
+  const now = Date.now();
+  const claimedAt = res.data.claimedAt ?? remote.claimedAt ?? now;
+  const revision = res.data.revision ?? 1;
+  return {
+    ok: true,
+    familyPasscode,
+    syncCode,
+    claimedAt,
+    revision,
+    family: {
+      ...remote,
+      syncCode,
+      familyPasscode,
+      claimedAt,
+      syncRevision: revision,
+      lastSyncedAt: now,
+    },
+  };
+}
+
+/**
+ * Signs a grown-up into their Family Account from any device using their
+ * 7-digit Family Passcode (`XXX-XXXX`) and 4-digit Parent PIN.
+ */
+export async function loginCloudFamily(
+  passcode: string,
+  pin: string
+): Promise<
+  | {
+      ok: true;
+      familyPasscode: string;
+      syncCode: string;
+      claimedAt: number;
+      revision: number;
+      family: FamilySpace;
+    }
+  | { ok: false; error: string; reason?: string; rateLimited: boolean; offline: boolean }
+> {
+  const res = await fetchSyncApi('/api/family/login', {
+    method: 'POST',
+    body: {
+      passcode: passcode.trim(),
+      pin: pin.trim(),
+    },
+  });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.error,
+      reason: res.reason,
+      rateLimited: res.status === 429 || res.reason === 'rate_limited',
+      offline: res.offline,
+    };
+  }
+
+  const familyPasscode = res.data.familyPasscode ?? '';
+  const syncCode = res.data.syncCode ? formatSyncCode(res.data.syncCode) : '';
+  const remote = parseRemoteFamily(res.data.family);
+  if (!familyPasscode || !syncCode || !remote) {
+    return {
+      ok: false,
+      error: 'Family account could not be loaded.',
+      rateLimited: false,
+      offline: false,
+    };
+  }
+
+  const now = Date.now();
+  const claimedAt = res.data.claimedAt ?? remote.claimedAt ?? now;
+  const revision = res.data.revision ?? 1;
+  return {
+    ok: true,
+    familyPasscode,
+    syncCode,
+    claimedAt,
+    revision,
+    family: {
+      ...remote,
+      syncCode,
+      familyPasscode,
+      claimedAt,
+      syncRevision: revision,
+      lastSyncedAt: now,
+    },
+  };
+}
+
+/** Syncs an updated 4-digit Parent PIN to Cloudflare D1 so all devices stay aligned. */
+export async function updateCloudFamilyPin(
+  syncCode: string | undefined,
+  pin: string
+): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
+  if (!syncCode) return { ok: false };
+  const res = await fetchSyncApi('/api/family/pin', {
+    method: 'POST',
+    syncCode,
+    body: { pin: pin.trim() },
+  });
+  return res.ok ? { ok: true } : { ok: false, error: res.error, offline: res.offline };
 }
 
 /** Permanently deletes the Family Space from Cloudflare D1 (local data remains on device). */

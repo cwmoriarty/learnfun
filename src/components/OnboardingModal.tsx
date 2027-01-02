@@ -5,7 +5,6 @@ import {
   AVATAR_OPTIONS,
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
-  encodePasscodeNumber,
   generateRandomSequence,
   getBlockedFinalChoices,
   getPasscodeItemLabel,
@@ -23,13 +22,17 @@ interface OnboardingModalProps {
   theme: ThemeId;
   existingProfiles: ChildProfile[];
   familySalt: string;
+  isFamilyClaimed: boolean;
+  familyLabel: string;
   onCreate: (data: {
     name: string;
     avatarId: string;
     jacketId: AvatarJacketId;
     age: number;
     pictureSequence: string[];
-  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  }) => Promise<{ ok: true; profileId: string } | { ok: false; error: string }>;
+  onStartPlaying: (profileId: string) => void;
+  onClaimAccount: () => void;
   onClose: () => void;
 }
 
@@ -38,45 +41,77 @@ export function OnboardingModal({
   theme,
   existingProfiles,
   familySalt,
+  isFamilyClaimed,
+  familyLabel,
   onCreate,
+  onStartPlaying,
+  onClaimAccount,
   onClose,
 }: OnboardingModalProps) {
-  const [step, setStep] = useState<'details' | 'password'>('details');
+  const [title, setTitle] = useState('New kid');
+
+  const handleClose = () => {
+    setTitle('New kid');
+    onClose();
+  };
+
+  return (
+    <ModalDialog open={open} title={title} onClose={handleClose}>
+      {open ? (
+        <OnboardingBody
+          theme={theme}
+          existingProfiles={existingProfiles}
+          familySalt={familySalt}
+          isFamilyClaimed={isFamilyClaimed}
+          familyLabel={familyLabel}
+          onTitleChange={setTitle}
+          onCreate={onCreate}
+          onStartPlaying={onStartPlaying}
+          onClaimAccount={onClaimAccount}
+          onClose={handleClose}
+        />
+      ) : null}
+    </ModalDialog>
+  );
+}
+
+function OnboardingBody({
+  theme,
+  existingProfiles,
+  familySalt,
+  isFamilyClaimed,
+  familyLabel,
+  onTitleChange,
+  onCreate,
+  onStartPlaying,
+  onClaimAccount,
+  onClose,
+}: Omit<OnboardingModalProps, 'open'> & { onTitleChange: (next: string) => void }) {
+  const [step, setStep] = useState<'details' | 'password' | 'ready'>('details');
   const [name, setName] = useState('');
   const [avatarId, setAvatarId] = useState<string>('raccoon');
   const [jacketId, setJacketId] = useState<AvatarJacketId>('red');
   const [age, setAge] = useState<number>(6);
   const [sequence, setSequence] = useState<string[]>([]);
+  const [createdProfileId, setCreatedProfileId] = useState<string | null>(null);
   const [hint, setHint] = useState('');
   const [saving, setSaving] = useState(false);
-  const [copiedNum, setCopiedNum] = useState(false);
-
-  const passcodeNumber = useMemo(() => encodePasscodeNumber(sequence), [sequence]);
 
   const blockedFinal = useMemo(
     () => getBlockedFinalChoices(sequence, existingProfiles, familySalt),
     [sequence, existingProfiles, familySalt]
   );
 
-  const resetAll = () => {
-    setStep('details');
-    setName('');
-    setAvatarId('raccoon');
-    setJacketId('red');
-    setAge(6);
-    setSequence([]);
-    setHint('');
-    setSaving(false);
-    setCopiedNum(false);
-  };
-
-  const handleClose = () => {
-    resetAll();
-    onClose();
-  };
-
   const activeCategoryIndex = Math.min(sequence.length, PASSWORD_LENGTH - 1);
   const activeCategory = PASSCODE_CATEGORIES[activeCategoryIndex];
+
+  const goStep = (next: 'details' | 'password' | 'ready', customName?: string) => {
+    setStep(next);
+    const displayName = (customName ?? name).trim();
+    if (next === 'details') onTitleChange('New kid');
+    else if (next === 'password') onTitleChange(`${displayName || 'Pick'} · 5 pictures`);
+    else onTitleChange(`You're ready, ${displayName || 'friend'}!`);
+  };
 
   const handlePickPicture = (picId: string) => {
     if (saving || sequence.length >= PASSWORD_LENGTH) return;
@@ -118,7 +153,8 @@ export function OnboardingModal({
       return;
     }
     soundEngine.playSuccess();
-    resetAll();
+    setCreatedProfileId(result.profileId);
+    goStep('ready');
   };
 
   const validation = validateNewSequence(sequence, existingProfiles, familySalt);
@@ -142,56 +178,24 @@ export function OnboardingModal({
       : `Step ${activeCategoryIndex + 1} of ${PASSWORD_LENGTH}: ${activeCategory.prompt}!`;
 
   return (
-    <ModalDialog
-      open={open}
-      title={step === 'details' ? 'New player' : `${name.trim() || 'Pick'} · 5 pictures`}
-      onClose={handleClose}
-      footer={
-        step === 'details' ? (
-          <>
-            <button type="button" className="btn-quiet" onClick={handleClose}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={name.trim().length === 0}
-              onClick={() => {
-                soundEngine.playTap();
-                setStep('password');
-              }}
-            >
-              Choose 5 pictures
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="btn-quiet"
-              disabled={saving}
-              onClick={() => {
-                setSequence([]);
-                setHint('');
-                setStep('details');
-              }}
-            >
-              Back
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!validation.valid || saving}
-              onClick={() => void handleConfirm()}
-            >
-              {saving ? 'Saving…' : 'Save profile'}
-            </button>
-          </>
-        )
-      }
-    >
-      {step === 'details' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      {/* Clean 3-step progress tracker */}
+      <nav aria-label="Setup steps" className="onboarding-steps">
+        <span className={`onboarding-step ${step === 'details' ? 'active' : 'done'}`} aria-current={step === 'details' ? 'step' : undefined}>
+          1. Character
+        </span>
+        <span className="onboarding-step-sep" aria-hidden="true">→</span>
+        <span className={`onboarding-step ${step === 'password' ? 'active' : step === 'ready' ? 'done' : ''}`} aria-current={step === 'password' ? 'step' : undefined}>
+          2. 5 pictures
+        </span>
+        <span className="onboarding-step-sep" aria-hidden="true">→</span>
+        <span className={`onboarding-step ${step === 'ready' ? 'active' : ''}`} aria-current={step === 'ready' ? 'step' : undefined}>
+          3. Play
+        </span>
+      </nav>
+
+      {step === 'details' && (
+        <>
           {isKawaii && (
             <KawaiiGuideBubble
               theme={theme}
@@ -213,8 +217,10 @@ export function OnboardingModal({
               </label>
               <input
                 id="child-name-input"
+                name="child-name"
                 type="text"
                 maxLength={32}
+                enterKeyHint="next"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Milo"
@@ -313,9 +319,28 @@ export function OnboardingModal({
               ))}
             </div>
           </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+
+          <div className="onboarding-actions">
+            <button type="button" className="btn-quiet" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={name.trim().length === 0}
+              onClick={() => {
+                soundEngine.playTap();
+                goStep('password');
+              }}
+            >
+              Choose 5 pictures
+            </button>
+          </div>
+        </>
+      )}
+
+      {step === 'password' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {isKawaii ? (
             <KawaiiGuideBubble
               theme={theme}
@@ -330,12 +355,11 @@ export function OnboardingModal({
           ) : (
             <p style={{ fontSize: '0.94rem', color: 'var(--ink-secondary)', textAlign: 'center', fontWeight: 500 }}>
               {sequence.length === PASSWORD_LENGTH
-                ? `Ready: ${sequence.map(getPasscodeItemLabel).join(' · ')}`
+                ? `Your 5 pictures: ${sequence.map(getPasscodeItemLabel).join(' · ')}`
                 : `Step ${activeCategoryIndex + 1} of ${PASSWORD_LENGTH} · ${activeCategory.prompt}`}
             </p>
           )}
 
-          {/* 5 category-labeled slots — tap any filled slot to change from that step */}
           <div className="lock-slots" aria-label="Selected 5-picture sequence">
             {PASSCODE_CATEGORIES.map((cat, idx) => {
               const picId = sequence[idx];
@@ -368,32 +392,6 @@ export function OnboardingModal({
             })}
           </div>
 
-          {passcodeNumber && (
-            <div className="passcode-number-box">
-              <div className="passcode-number-header">
-                <span className="passcode-number-label">Passcode number</span>
-                <button
-                  type="button"
-                  className="btn-quiet"
-                  style={{ minBlockSize: 34, paddingInline: 10, fontSize: '0.86rem' }}
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(passcodeNumber);
-                    soundEngine.playTap();
-                    setCopiedNum(true);
-                    window.setTimeout(() => setCopiedNum(false), 1800);
-                  }}
-                >
-                  <UiIcon name={copiedNum ? 'check' : 'copy'} size={15} />
-                  <span>{copiedNum ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-              <div className="passcode-number-value tabular">{passcodeNumber}</div>
-              <p className="passcode-number-note">
-                Write this number down to sign in as student or parent on any device.
-              </p>
-            </div>
-          )}
-
           {!isKawaii && hint && (
             <p role="status" style={{ fontSize: '0.88rem', color: 'var(--warn)', textAlign: 'center' }}>
               {hint}
@@ -414,7 +412,7 @@ export function OnboardingModal({
                     onClick={() => handlePickPicture(pic.id)}
                     aria-label={pic.label}
                   >
-                    <PasscodeTileArt id={pic.id} theme={theme} size={50} />
+                    <PasscodeTileArt id={pic.id} theme={theme} size={48} />
                     <span className="picture-tile-label">{pic.label}</span>
                   </button>
                 );
@@ -433,7 +431,7 @@ export function OnboardingModal({
                 setHint('');
               }}
             >
-              Suggest 5 pictures
+              Pick 5 for me
             </button>
             {sequence.length > 0 && (
               <button
@@ -449,8 +447,90 @@ export function OnboardingModal({
               </button>
             )}
           </div>
+
+          <div className="onboarding-actions">
+            <button
+              type="button"
+              className="btn-quiet"
+              disabled={saving}
+              onClick={() => {
+                setSequence([]);
+                setHint('');
+                goStep('details');
+              }}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!validation.valid || saving}
+              onClick={() => void handleConfirm()}
+            >
+              {saving ? 'Saving…' : 'Save player'}
+            </button>
+          </div>
         </div>
       )}
-    </ModalDialog>
+
+      {step === 'ready' && createdProfileId && (
+        <div className="onboarding-ready">
+          <div className="onboarding-ready-avatar">
+            <AvatarCharacter id={avatarId} jacketId={jacketId} theme={theme} size={86} />
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ fontWeight: 700, fontSize: '1.15rem' }}>{name.trim()}</div>
+              <div style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
+                Remember these 5 pictures to sign in anytime.
+              </div>
+            </div>
+          </div>
+
+          <div className="onboarding-ready-pics" aria-label="Your 5 secret pictures">
+            {sequence.map((id, i) => (
+              <div key={i} className="onboarding-ready-pic">
+                <PasscodeTileArt id={id} theme={theme} size={42} />
+                <span>{getPasscodeItemLabel(id)}</span>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="btn-primary welcome-cta"
+            style={{ width: '100%' }}
+            onClick={() => {
+              soundEngine.playTap();
+              onStartPlaying(createdProfileId);
+            }}
+          >
+            Start playing
+          </button>
+
+          {!isFamilyClaimed ? (
+            <div className="onboarding-claim-banner">
+              <div>
+                <strong>Grown-up?</strong> Claim this account to get your 7-digit Family Passcode
+                and sync across devices.
+              </div>
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() => {
+                  soundEngine.playTap();
+                  onClaimAccount();
+                }}
+              >
+                <UiIcon name="key" size={16} />
+                <span>Claim & register family</span>
+              </button>
+            </div>
+          ) : (
+            <p style={{ fontSize: '0.86rem', color: 'var(--ink-muted)', textAlign: 'center' }}>
+              Saved to {familyLabel || 'your family account'}.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

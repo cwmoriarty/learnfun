@@ -4,8 +4,6 @@ import {
   PASSCODE_CATEGORIES,
   PASSWORD_LENGTH,
   authenticatePictureSequence,
-  decodePasscodeNumber,
-  formatPasscodeNumberInput,
   getShuffledCategoryItems,
 } from '../engine/pictureAuth';
 import { loginWithPasscodeInCloud } from '../engine/cloudSync';
@@ -18,18 +16,17 @@ import { soundEngine } from '../engine/audio';
 interface PictureLockScreenProps {
   profiles: ChildProfile[];
   familySalt: string;
+  isFamilyClaimed: boolean;
   theme: ThemeId;
   shuffleGrid: boolean;
   onLoginChild: (profile: ChildProfile) => void;
-  onLoginParent: (profile: ChildProfile) => void;
-  onCloudLogin: (result: {
-    mode: 'child' | 'parent';
+  onCloudChildLogin: (result: {
     profileId: string;
     family: FamilySpace;
   }) => void;
   onOpenOnboarding: () => void;
-  onOpenJoinSync: () => void;
-  onRequestParentRecovery: () => void;
+  onOpenGrownUpSignIn: () => void;
+  onOpenGrownUpClaim: () => void;
 }
 
 /** Delicate kawaii storybook surround motifs (soft clouds, pastel sparkles, tiny meadow wisps). */
@@ -92,19 +89,17 @@ function KawaiiTitleSparkle({ color = '#f5c754', size = 18 }: { color?: string; 
 export function PictureLockScreen({
   profiles,
   familySalt,
+  isFamilyClaimed,
   theme,
   shuffleGrid,
   onLoginChild,
-  onLoginParent,
-  onCloudLogin,
+  onCloudChildLogin,
   onOpenOnboarding,
-  onOpenJoinSync,
-  onRequestParentRecovery,
+  onOpenGrownUpSignIn,
+  onOpenGrownUpClaim,
 }: PictureLockScreenProps) {
   const [entered, setEntered] = useState<string[]>([]);
   const [showPicturePadOnEmpty, setShowPicturePadOnEmpty] = useState(false);
-  const [signInMode, setSignInMode] = useState<'kid' | 'parent' | 'number'>('kid');
-  const [numberInput, setNumberInput] = useState('');
   const [checkingCloud, setCheckingCloud] = useState(false);
   const [status, setStatus] = useState<{ tone: 'neutral' | 'warn' | 'good'; text: string }>({
     tone: 'neutral',
@@ -114,18 +109,9 @@ export function PictureLockScreen({
   const timerRef = useRef<number | null>(null);
   const activeLookupRef = useRef(0);
 
-  const reverseMode = signInMode === 'parent';
-  const numberMode = signInMode === 'number';
   const showingPad = profiles.length > 0 || showPicturePadOnEmpty;
-
-  // Ordered categories for the 5-step ST Math passcode (reversed for Parent Mode)
-  const orderedCategories = useMemo(
-    () => (reverseMode ? [...PASSCODE_CATEGORIES].reverse() : [...PASSCODE_CATEGORIES]),
-    [reverseMode]
-  );
-
   const activeStepIndex = Math.min(entered.length, PASSWORD_LENGTH - 1);
-  const activeCategory = orderedCategories[activeStepIndex];
+  const activeCategory = PASSCODE_CATEGORIES[activeStepIndex];
 
   const clearPendingTimer = () => {
     if (timerRef.current !== null) {
@@ -139,14 +125,13 @@ export function PictureLockScreen({
   }, []);
 
   const currentItems = useMemo(() => {
-    const catIdx = reverseMode ? PASSWORD_LENGTH - 1 - activeStepIndex : activeStepIndex;
     return shuffleGrid
-      ? getShuffledCategoryItems(catIdx, gridSeed)
-      : PASSCODE_CATEGORIES[catIdx].items;
-  }, [shuffleGrid, gridSeed, reverseMode, activeStepIndex]);
+      ? getShuffledCategoryItems(activeStepIndex, gridSeed)
+      : PASSCODE_CATEGORIES[activeStepIndex].items;
+  }, [shuffleGrid, gridSeed, activeStepIndex]);
 
-  const submitSequence = async (seq: string[], clearAfterFail: boolean) => {
-    // 1. Instant local offline check first
+  const submitKidSequence = async (seq: string[]) => {
+    // 1. Instant local offline check (kid forward sequence only)
     if (profiles.length > 0) {
       const match = authenticatePictureSequence(seq, profiles, familySalt);
       if (match.kind === 'child') {
@@ -155,50 +140,30 @@ export function PictureLockScreen({
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
           setEntered([]);
-          setNumberInput('');
           onLoginChild(match.profile);
-        }, 280);
-        return;
-      }
-      if (match.kind === 'parent') {
-        soundEngine.playSuccess();
-        setStatus({ tone: 'good', text: `Opening Parent Mode for ${match.profile.name}` });
-        timerRef.current = window.setTimeout(() => {
-          timerRef.current = null;
-          setEntered([]);
-          setNumberInput('');
-          onLoginParent(match.profile);
         }, 280);
         return;
       }
     }
 
-    // 2. Central Cloudflare D1 lookup so passcodes work across any device
+    // 2. Central Cloudflare D1 lookup so a child's 5 pictures work on any device
     const lookupToken = ++activeLookupRef.current;
     setCheckingCloud(true);
-    setStatus({ tone: 'neutral', text: 'Checking your passcode…' });
+    setStatus({ tone: 'neutral', text: 'Checking your 5 pictures…' });
 
     const remote = await loginWithPasscodeInCloud(seq);
     if (lookupToken !== activeLookupRef.current) return;
     setCheckingCloud(false);
 
-    if (remote.ok) {
+    if (remote.ok && remote.mode === 'child') {
       soundEngine.playSuccess();
       const matchedName =
         remote.family.profiles.find((p) => p.id === remote.profileId)?.name ?? 'friend';
-      setStatus({
-        tone: 'good',
-        text:
-          remote.mode === 'parent'
-            ? `Opening Parent Mode for ${matchedName}`
-            : `Hi, ${matchedName}`,
-      });
+      setStatus({ tone: 'good', text: `Hi, ${matchedName}` });
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         setEntered([]);
-        setNumberInput('');
-        onCloudLogin({
-          mode: remote.mode,
+        onCloudChildLogin({
           profileId: remote.profileId,
           family: remote.family,
         });
@@ -209,19 +174,17 @@ export function PictureLockScreen({
     soundEngine.playNeutralTryAgain();
     setStatus({
       tone: 'warn',
-      text: remote.rateLimited
+      text: !remote.ok && remote.rateLimited
         ? remote.error
-        : remote.offline
+        : !remote.ok && remote.offline
           ? 'Offline — connect to sign in on a new device'
-          : 'Passcode not found. Try again.',
+          : 'Pictures not found. Try again.',
     });
-    if (clearAfterFail) {
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        setEntered([]);
-        if (shuffleGrid) setGridSeed((s) => s + 1);
-      }, 900);
-    }
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setEntered([]);
+      if (shuffleGrid) setGridSeed((s) => s + 1);
+    }, 900);
   };
 
   const handleTapPicture = async (picId: string, label: string) => {
@@ -235,20 +198,7 @@ export function PictureLockScreen({
     setStatus({ tone: 'neutral', text: '' });
 
     if (next.length < PASSWORD_LENGTH) return;
-    await submitSequence(next, true);
-  };
-
-  const handleNumberSignIn = async (asParent: boolean) => {
-    if (checkingCloud) return;
-    clearPendingTimer();
-    const decoded = decodePasscodeNumber(numberInput);
-    if (!decoded) {
-      soundEngine.playNeutralTryAgain();
-      setStatus({ tone: 'warn', text: 'Enter a valid 7-digit passcode number.' });
-      return;
-    }
-    const seq = asParent ? [...decoded].reverse() : decoded;
-    await submitSequence(seq, false);
+    await submitKidSequence(next);
   };
 
   const isKawaii = theme === 'kawaii70s';
@@ -267,13 +217,11 @@ export function PictureLockScreen({
     : status.tone === 'good'
       ? status.text
       : status.tone === 'warn'
-        ? status.text === 'Try again'
-          ? 'Try again! Take your time.'
-          : status.text
+        ? status.text
         : `Step ${activeStepIndex + 1}: ${activeCategory.prompt}!`;
 
   // =========================================================================
-  // Welcome Cover (no local players yet) — Kawaii surrounds, NOT a lineup
+  // Welcome Cover (fresh device — crystal-clear Kid lane & Grown-up lane)
   // =========================================================================
   if (!showingPad) {
     return (
@@ -314,7 +262,6 @@ export function PictureLockScreen({
             <div className="welcome-peeker welcome-peeker-top-right" aria-hidden="true">
               <AvatarCharacter id="dragon" theme={theme} size={86} />
             </div>
-
             <div className="welcome-peeker welcome-peeker-bottom-left" aria-hidden="true">
               <AvatarCharacter id="raccoon" theme={theme} size={78} />
             </div>
@@ -328,8 +275,7 @@ export function PictureLockScreen({
                   theme={theme}
                   character="momo"
                   mood="guide"
-                  message="Pick 5 secret pictures to play on any device!"
-                  subtext="Animal, food, vehicle, letter, and clothing."
+                  message="Ready to play? Make a player or tap your 5 pictures!"
                 />
               ) : (
                 <div className="welcome-card-copy">
@@ -339,11 +285,9 @@ export function PictureLockScreen({
                     <PasscodeTileArt id="vh_rocket" theme={theme} size={28} />
                     <PasscodeTileArt id="cl_crown" theme={theme} size={28} />
                   </div>
-                  <p className="welcome-card-headline">
-                    Pick 5 pictures as your key
-                  </p>
+                  <p className="welcome-card-headline">Kids</p>
                   <p className="welcome-card-sub">
-                    Animal, food, vehicle, letter, and clothing — works on any device.
+                    Pick a character and 5 pictures to start playing right away.
                   </p>
                 </div>
               )}
@@ -355,7 +299,7 @@ export function PictureLockScreen({
                   onClick={onOpenOnboarding}
                 >
                   <UiIcon name="plus" size={20} />
-                  <span>New player</span>
+                  <span>New kid</span>
                 </button>
                 <button
                   type="button"
@@ -366,18 +310,37 @@ export function PictureLockScreen({
                   }}
                 >
                   <UiIcon name="key" size={19} />
-                  <span>Sign in with pictures</span>
+                  <span>Sign in with 5 pictures</span>
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="btn-quiet welcome-sync-link"
-                onClick={onOpenJoinSync}
-              >
-                <UiIcon name="cloud" size={18} />
-                <span>Link with a 16-letter family code</span>
-              </button>
+              <div className="welcome-grownup-strip" aria-label="Grown-ups">
+                <span className="welcome-grownup-heading">Grown-ups</span>
+                <div className="welcome-grownup-actions">
+                  <button
+                    type="button"
+                    className="btn-quiet welcome-grownup-btn"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      onOpenGrownUpSignIn();
+                    }}
+                  >
+                    <UiIcon name="lock" size={16} />
+                    <span>Sign in with 7-digit code</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-quiet welcome-grownup-btn"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      onOpenGrownUpClaim();
+                    }}
+                  >
+                    <UiIcon name="cloud" size={16} />
+                    <span>Register a family</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -386,7 +349,7 @@ export function PictureLockScreen({
   }
 
   // =========================================================================
-  // 5-Step ST Math Picture Password Board (with Parent reverse & 7-digit number)
+  // Pure 5-Picture Kid Sign-In Board (no reversed parent pass, no tab clutter)
   // =========================================================================
   return (
     <div className="lock-stage">
@@ -401,201 +364,92 @@ export function PictureLockScreen({
         <div className="lock-header">
           <div className="welcome-wordmark-row">
             {!isBauhaus && <KawaiiTitleSparkle color="#f5c754" size={16} />}
-            <h1>
-              {numberMode
-                ? 'Passcode number'
-                : reverseMode
-                  ? 'Parent Mode'
-                  : 'Tap your pictures'}
-            </h1>
+            <h1>Tap your 5 pictures</h1>
             {!isBauhaus && <KawaiiTitleSparkle color="#f59aa0" size={14} />}
-          </div>
-          <div className="segmented" role="group" aria-label="Sign-in method">
-            <button
-              type="button"
-              aria-pressed={signInMode === 'kid'}
-              disabled={checkingCloud}
-              onClick={() => {
-                soundEngine.playTap();
-                setSignInMode('kid');
-                setEntered([]);
-                setStatus({ tone: 'neutral', text: '' });
-              }}
-            >
-              Kid sign-in
-            </button>
-            <button
-              type="button"
-              aria-pressed={signInMode === 'parent'}
-              disabled={checkingCloud}
-              onClick={() => {
-                soundEngine.playTap();
-                setSignInMode('parent');
-                setEntered([]);
-                setStatus({ tone: 'neutral', text: '' });
-              }}
-            >
-              Parent
-            </button>
-            <button
-              type="button"
-              aria-pressed={signInMode === 'number'}
-              disabled={checkingCloud}
-              onClick={() => {
-                soundEngine.playTap();
-                setSignInMode('number');
-                setEntered([]);
-                setStatus({ tone: 'neutral', text: '' });
-              }}
-            >
-              Number
-            </button>
           </div>
         </div>
 
         <div className="tray" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          {numberMode ? (
-            <form
-              className="number-signin-box"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleNumberSignIn(false);
-              }}
-            >
-              <label htmlFor="passcode-number-input" style={{ fontWeight: 500, fontSize: '1rem' }}>
-                Enter the 7-digit passcode number
-              </label>
-              <input
-                id="passcode-number-input"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder="000-0000"
-                maxLength={8}
-                value={numberInput}
-                disabled={checkingCloud}
-                onChange={(e) => {
-                  setNumberInput(formatPasscodeNumberInput(e.target.value));
-                  setStatus({ tone: 'neutral', text: '' });
-                }}
-                className="number-signin-input tabular"
-                autoFocus
-              />
-              {status.text && (
-                <div
-                  className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  {status.text}
-                </div>
-              )}
-              <div className="welcome-actions">
-                <button
-                  type="submit"
-                  className="btn-primary welcome-cta"
-                  disabled={checkingCloud || decodePasscodeNumber(numberInput) === null}
-                >
-                  {checkingCloud ? 'Checking…' : 'Sign in as student'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-soft welcome-cta"
-                  disabled={checkingCloud || decodePasscodeNumber(numberInput) === null}
-                  onClick={() => void handleNumberSignIn(true)}
-                >
-                  <UiIcon name="lock" size={18} />
-                  <span>Sign in as parent</span>
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              {isKawaii && (
-                <KawaiiGuideBubble
-                  theme={theme}
-                  character="momo"
-                  mood={kawaiiLockMood}
-                  tone={status.tone}
-                  compact
-                  live="polite"
-                  message={kawaiiLockMessage}
-                  subtext={
-                    !checkingCloud && status.tone === 'neutral'
-                      ? reverseMode
-                        ? 'Clothing · Letter · Vehicle · Food · Animal'
-                        : 'Animal · Food · Vehicle · Letter · Clothing'
-                      : undefined
-                  }
-                />
-              )}
-
-              {/* 5 category-labeled slots */}
-              <div className="lock-slots" aria-label="Entered picture sequence">
-                {Array.from({ length: PASSWORD_LENGTH }).map((_, idx) => {
-                  const id = entered[idx];
-                  const isActive = !checkingCloud && idx === entered.length;
-                  const catLabel = orderedCategories[idx].label;
-                  return (
-                    <div key={idx} className="lock-slot-wrap">
-                      <button
-                        type="button"
-                        className={`lock-slot ${id ? 'filled' : ''} ${isActive ? 'active' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
-                        disabled={!id || checkingCloud}
-                        onClick={() => {
-                          soundEngine.playTap();
-                          setEntered((prev) => prev.slice(0, idx));
-                          setStatus({ tone: 'neutral', text: '' });
-                        }}
-                        aria-label={id ? `Change ${catLabel} slot` : `${catLabel} slot`}
-                        style={{ padding: 0 }}
-                      >
-                        {id ? (
-                          <PasscodeTileArt id={id} theme={theme} size={40} />
-                        ) : (
-                          <span
-                            style={{
-                              width: 11,
-                              height: 11,
-                              borderRadius: '50%',
-                              background: isActive ? 'var(--accent)' : 'var(--border-strong)',
-                            }}
-                          />
-                        )}
-                      </button>
-                      <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{catLabel}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {!isKawaii && (
-                <div
-                  className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  {status.text || stepPrompt}
-                </div>
-              )}
-
-              <div className="picture-grid" role="group" aria-label={`${activeCategory.label} choices`}>
-                {currentItems.map((pic) => (
-                  <button
-                    key={pic.id}
-                    type="button"
-                    className="picture-tile"
-                    disabled={checkingCloud}
-                    onClick={() => void handleTapPicture(pic.id, pic.label)}
-                    aria-label={pic.label}
-                  >
-                    <PasscodeTileArt id={pic.id} theme={theme} size={46} />
-                    <span className="picture-tile-label">{pic.label}</span>
-                  </button>
-                ))}
-              </div>
-            </>
+          {isKawaii && (
+            <KawaiiGuideBubble
+              theme={theme}
+              character="momo"
+              mood={kawaiiLockMood}
+              tone={status.tone}
+              compact
+              live="polite"
+              message={kawaiiLockMessage}
+              subtext={
+                !checkingCloud && status.tone === 'neutral'
+                  ? 'Animal · Food · Vehicle · Letter · Clothing'
+                  : undefined
+              }
+            />
           )}
+
+          {/* 5 category-labeled slots */}
+          <div className="lock-slots" aria-label="Entered picture sequence">
+            {PASSCODE_CATEGORIES.map((cat, idx) => {
+              const id = entered[idx];
+              const isActive = !checkingCloud && idx === entered.length;
+              return (
+                <div key={cat.id} className="lock-slot-wrap">
+                  <button
+                    type="button"
+                    className={`lock-slot ${id ? 'filled' : ''} ${isActive ? 'active' : ''} ${status.tone === 'warn' && id ? 'error' : ''}`}
+                    disabled={!id || checkingCloud}
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setEntered((prev) => prev.slice(0, idx));
+                      setStatus({ tone: 'neutral', text: '' });
+                    }}
+                    aria-label={id ? `Change ${cat.label} slot` : `${cat.label} slot`}
+                    style={{ padding: 0 }}
+                  >
+                    {id ? (
+                      <PasscodeTileArt id={id} theme={theme} size={40} />
+                    ) : (
+                      <span
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: isActive ? 'var(--accent)' : 'var(--border-strong)',
+                        }}
+                      />
+                    )}
+                  </button>
+                  <span className={`lock-slot-cat ${isActive ? 'active' : ''}`}>{cat.label}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {!isKawaii && (
+            <div
+              className={`lock-status ${status.tone !== 'neutral' ? status.tone : ''}`}
+              role="status"
+              aria-live="polite"
+            >
+              {status.text || stepPrompt}
+            </div>
+          )}
+
+          <div className="picture-grid" role="group" aria-label={`${activeCategory.label} choices`}>
+            {currentItems.map((pic) => (
+              <button
+                key={pic.id}
+                type="button"
+                className="picture-tile"
+                disabled={checkingCloud}
+                onClick={() => void handleTapPicture(pic.id, pic.label)}
+                aria-label={pic.label}
+              >
+                <PasscodeTileArt id={pic.id} theme={theme} size={46} />
+                <span className="picture-tile-label">{pic.label}</span>
+              </button>
+            ))}
+          </div>
 
           <div className="lock-footer">
             <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
@@ -609,7 +463,6 @@ export function PictureLockScreen({
                     activeLookupRef.current++;
                     soundEngine.playTap();
                     setEntered([]);
-                    setSignInMode('kid');
                     setShowPicturePadOnEmpty(false);
                   }}
                 >
@@ -617,22 +470,22 @@ export function PictureLockScreen({
                   <span>Back</span>
                 </button>
               )}
-              <button
-                type="button"
-                className="btn-quiet"
-                disabled={entered.length === 0 || checkingCloud}
-                onClick={() => {
-                  clearPendingTimer();
-                  activeLookupRef.current++;
-                  soundEngine.playTap();
-                  setEntered([]);
-                  setStatus({ tone: 'neutral', text: '' });
-                }}
-              >
-                Clear
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
+              {entered.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  disabled={checkingCloud}
+                  onClick={() => {
+                    clearPendingTimer();
+                    activeLookupRef.current++;
+                    soundEngine.playTap();
+                    setEntered([]);
+                    setStatus({ tone: 'neutral', text: '' });
+                  }}
+                >
+                  Clear
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-quiet"
@@ -643,35 +496,39 @@ export function PictureLockScreen({
                 }}
               >
                 <UiIcon name="plus" />
-                <span>Add player</span>
+                <span>New kid</span>
               </button>
-              {profiles.length > 0 ? (
+            </div>
+            <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+              {!isFamilyClaimed && profiles.length > 0 && (
                 <button
                   type="button"
-                  className="btn-quiet"
+                  className="btn-soft"
+                  style={{ minBlockSize: 40, paddingInline: 14, fontSize: '0.88rem' }}
                   disabled={checkingCloud}
                   onClick={() => {
                     clearPendingTimer();
-                    onRequestParentRecovery();
+                    soundEngine.playTap();
+                    onOpenGrownUpClaim();
                   }}
                 >
-                  <UiIcon name="lock" />
-                  <span>Grown-ups</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn-quiet"
-                  disabled={checkingCloud}
-                  onClick={() => {
-                    clearPendingTimer();
-                    onOpenJoinSync();
-                  }}
-                >
-                  <UiIcon name="cloud" />
-                  <span>Family code</span>
+                  <UiIcon name="key" size={16} />
+                  <span>Claim family account</span>
                 </button>
               )}
+              <button
+                type="button"
+                className="btn-quiet"
+                disabled={checkingCloud}
+                onClick={() => {
+                  clearPendingTimer();
+                  soundEngine.playTap();
+                  onOpenGrownUpSignIn();
+                }}
+              >
+                <UiIcon name="lock" size={16} />
+                <span>Grown-up sign in</span>
+              </button>
             </div>
           </div>
         </div>

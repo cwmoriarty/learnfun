@@ -22,6 +22,7 @@ import {
   cloudSyncManager,
   pushTrialDelta,
   registerPasscodeInCloud,
+  updateCloudFamilyPin,
   type SyncStatusState,
 } from './engine/cloudSync';
 import { mergeFamilySpaces } from './engine/merge';
@@ -38,9 +39,8 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { PlayroomHome } from './components/PlayroomHome';
 import { GameSessionShell } from './components/GameSessionShell';
 import { ParentDashboard } from './components/ParentDashboard';
-import { ParentalGate } from './components/ParentalGate';
 import { ParentPinModal } from './components/ParentPinModal';
-import { JoinFamilyModal } from './components/CloudSyncModals';
+import { GrownUpAuthModal } from './components/GrownUpAuthModal';
 import { CapsuleRevealDialog } from './components/ProgressVessel';
 import { WorldUnlockDialog } from './components/WorldPassportModal';
 import { WonderShelfView } from './components/WonderShelfView';
@@ -62,7 +62,7 @@ type AppView =
     }
   | { kind: 'freeplay'; profileId: string; toyId: FreePlayId }
   | { kind: 'shelf'; profileId: string }
-  | { kind: 'parent'; profileId: string };
+  | { kind: 'parent'; profileId?: string };
 
 const LOCAL_SIGNED_IN_KEY = 'learnfun.localSignedInIds.v1';
 
@@ -120,8 +120,7 @@ export function App() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [joinSyncGateOpen, setJoinSyncGateOpen] = useState(false);
-  const [joinSyncModalOpen, setJoinSyncModalOpen] = useState(false);
+  const [grownUpAuthMode, setGrownUpAuthMode] = useState<'signin' | 'claim' | null>(null);
   const [pendingPinProfile, setPendingPinProfile] = useState<ChildProfile | null>(null);
   const [revealedWonder, setRevealedWonder] = useState<WonderItem | null>(null);
   const [newlyUnlockedWorld, setNewlyUnlockedWorld] = useState<AdventureWorld | null>(null);
@@ -137,6 +136,8 @@ export function App() {
       const reconciled: FamilySpace = {
         ...mergeFamilySpaces(familyRef.current, incoming),
         syncCode: incoming.syncCode ?? familyRef.current.syncCode,
+        familyPasscode: incoming.familyPasscode ?? familyRef.current.familyPasscode,
+        claimedAt: incoming.claimedAt ?? familyRef.current.claimedAt,
         syncRevision: Math.max(incoming.syncRevision ?? 0, familyRef.current.syncRevision ?? 0) || undefined,
         lastSyncedAt: incoming.lastSyncedAt ?? familyRef.current.lastSyncedAt,
       };
@@ -206,12 +207,15 @@ export function App() {
 
   const activeProfile: ChildProfile | null =
     view.kind !== 'lock'
-      ? family.profiles.find((p) => p.id === view.profileId) ?? null
+      ? (view.profileId ? family.profiles.find((p) => p.id === view.profileId) : family.profiles[0]) ??
+        null
       : null;
 
-  // Recover gracefully if an active profile disappears (e.g. after restore/delete)
+  const isFamilyClaimed = Boolean(family.claimedAt || family.familyPasscode);
+
+  // Recover gracefully if an active child profile disappears (e.g. after restore/delete)
   useEffect(() => {
-    if (view.kind !== 'lock' && !activeProfile) {
+    if (view.kind !== 'lock' && view.kind !== 'parent' && !activeProfile) {
       setView({ kind: 'lock' });
     }
   }, [view.kind, activeProfile]);
@@ -347,7 +351,7 @@ export function App() {
     jacketId?: AvatarJacketId;
     age: number;
     pictureSequence: string[];
-  }): Promise<{ ok: true } | { ok: false; error: string }> => {
+  }): Promise<{ ok: true; profileId: string } | { ok: false; error: string }> => {
     const existingPinHash = familyRef.current.profiles.find(
       (p) => p.settings.parentPinHash
     )?.settings.parentPinHash;
@@ -365,7 +369,7 @@ export function App() {
       updatedAt: Date.now(),
     };
 
-    // Register the 4-picture passcode in Cloudflare D1 so login works from any device
+    // Register the 5-picture passcode in Cloudflare D1 so login works from any device
     const reg = await registerPasscodeInCloud(candidateFamily, profile.id, data.pictureSequence);
     if (!reg.ok && reg.taken) {
       return { ok: false, error: reg.error };
@@ -379,16 +383,11 @@ export function App() {
       commitFamily(() => candidateFamily);
     }
 
-    setOnboardingOpen(false);
     rememberLocalChild(profile.id);
-    if (view.kind === 'lock') {
-      setView({ kind: 'playroom', profileId: profile.id });
-    }
-    return { ok: true };
+    return { ok: true, profileId: profile.id };
   };
 
-  const handleCloudPasscodeLogin = (result: {
-    mode: 'child' | 'parent';
+  const handleCloudChildLogin = (result: {
     profileId: string;
     family: FamilySpace;
   }) => {
@@ -398,6 +397,8 @@ export function App() {
       ? {
           ...mergeFamilySpaces(local, result.family),
           syncCode: result.family.syncCode,
+          familyPasscode: result.family.familyPasscode ?? local.familyPasscode,
+          claimedAt: result.family.claimedAt ?? local.claimedAt,
           syncRevision: result.family.syncRevision,
           lastSyncedAt: result.family.lastSyncedAt,
         }
@@ -410,11 +411,45 @@ export function App() {
       adopted.profiles.find((p) => p.id === result.profileId) ?? adopted.profiles[0];
     if (!matched) return;
 
-    if (result.mode === 'parent') {
-      setPendingPinProfile(matched);
-    } else {
-      rememberLocalChild(matched.id);
-      setView({ kind: 'playroom', profileId: matched.id });
+    rememberLocalChild(matched.id);
+    setView({ kind: 'playroom', profileId: matched.id });
+  };
+
+  const handleGrownUpFamilySignedIn = (remoteFamily: FamilySpace) => {
+    const local = familyRef.current;
+    const hasLocalData = local.profiles.length > 0 || local.trials.length > 0;
+    const adopted: FamilySpace = hasLocalData
+      ? {
+          ...mergeFamilySpaces(local, remoteFamily),
+          syncCode: remoteFamily.syncCode,
+          familyPasscode: remoteFamily.familyPasscode,
+          claimedAt: remoteFamily.claimedAt ?? local.claimedAt,
+          syncRevision: remoteFamily.syncRevision,
+          lastSyncedAt: remoteFamily.lastSyncedAt,
+        }
+      : remoteFamily;
+
+    cloudSyncManager.markLinked(adopted);
+    commitFamily(() => adopted, { skipCloud: true });
+    setGrownUpAuthMode(null);
+    setView({ kind: 'parent', profileId: adopted.profiles[0]?.id });
+  };
+
+  const handleUpdateFamilyPinEverywhere = (newPin: string, pinHash: string) => {
+    const now = Date.now();
+    commitFamily(
+      (prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) => ({
+          ...p,
+          settings: { ...p.settings, parentPinHash: pinHash },
+          updatedAt: now,
+        })),
+      }),
+      { immediateCloud: true }
+    );
+    if (familyRef.current.syncCode) {
+      void updateCloudFamilyPin(familyRef.current.syncCode, newPin);
     }
   };
 
@@ -760,11 +795,16 @@ export function App() {
                     onClick={() => {
                       soundEngine.playTap();
                       setSwitcherOpen(false);
-                      setPendingPinProfile(activeProfile);
+                      if (isFamilyClaimed) {
+                        setPendingPinProfile(activeProfile);
+                      } else {
+                        setGrownUpAuthMode('claim');
+                      }
                     }}
                   >
                     <UiIcon name="key" size={16} />
-                    <span>Parent Mode</span>
+                    <span style={{ flex: 1, textAlign: 'left' }}>Parent Mode</span>
+                    {!isFamilyClaimed && <span className="player-switcher-badge">Claim</span>}
                   </button>
                   <button
                     type="button"
@@ -887,29 +927,21 @@ export function App() {
       </header>
 
       <main id="main-content" className="main-container" tabIndex={-1}>
-        {(view.kind === 'lock' || !activeProfile) && (
+        {(view.kind === 'lock' || (view.kind !== 'parent' && !activeProfile)) && (
           <PictureLockScreen
             profiles={family.profiles}
             familySalt={family.id}
+            isFamilyClaimed={isFamilyClaimed}
             theme={activeTheme}
             shuffleGrid={family.profiles.some((p) => p.settings.shufflePasswordGrid)}
             onLoginChild={(p) => {
               rememberLocalChild(p.id);
               setView({ kind: 'playroom', profileId: p.id });
             }}
-            onLoginParent={(p) => {
-              setPendingPinProfile(p);
-            }}
-            onCloudLogin={handleCloudPasscodeLogin}
+            onCloudChildLogin={handleCloudChildLogin}
             onOpenOnboarding={() => setOnboardingOpen(true)}
-            onOpenJoinSync={() => setJoinSyncGateOpen(true)}
-            onRequestParentRecovery={() => {
-              if (family.profiles[0]) {
-                setPendingPinProfile(family.profiles[0]);
-              } else {
-                setOnboardingOpen(true);
-              }
-            }}
+            onOpenGrownUpSignIn={() => setGrownUpAuthMode('signin')}
+            onOpenGrownUpClaim={() => setGrownUpAuthMode('claim')}
           />
         )}
 
@@ -1024,10 +1056,10 @@ export function App() {
           />
         )}
 
-        {view.kind === 'parent' && activeProfile && (
+        {view.kind === 'parent' && (
           <ParentDashboard
             family={family}
-            initialProfileId={activeProfile.id}
+            initialProfileId={activeProfile?.id ?? family.profiles[0]?.id ?? ''}
             syncStatus={syncStatus}
             onSyncNow={() => cloudSyncManager.syncNow(familyRef.current)}
             onLinkCloudFamily={(merged) => {
@@ -1040,6 +1072,8 @@ export function App() {
                 (prev) => ({
                   ...prev,
                   syncCode: undefined,
+                  familyPasscode: undefined,
+                  claimedAt: undefined,
                   syncRevision: undefined,
                   lastSyncedAt: undefined,
                 }),
@@ -1052,20 +1086,7 @@ export function App() {
                 profiles: prev.profiles.map((p) => (p.id === pid ? updater(p) : p)),
               }))
             }
-            onUpdateFamilyPin={(pinHash) => {
-              const now = Date.now();
-              commitFamily(
-                (prev) => ({
-                  ...prev,
-                  profiles: prev.profiles.map((p) => ({
-                    ...p,
-                    settings: { ...p.settings, parentPinHash: pinHash },
-                    updatedAt: now,
-                  })),
-                }),
-                { immediateCloud: true }
-              );
-            }}
+            onUpdateFamilyPin={handleUpdateFamilyPinEverywhere}
             onUpdateDefaultTheme={(theme) =>
               commitFamily((prev) => ({ ...prev, defaultTheme: theme }))
             }
@@ -1073,12 +1094,10 @@ export function App() {
               commitFamily(() => ({
                 ...next,
                 syncCode: next.syncCode ?? familyRef.current.syncCode,
+                familyPasscode: next.familyPasscode ?? familyRef.current.familyPasscode,
+                claimedAt: next.claimedAt ?? familyRef.current.claimedAt,
               }));
-              if (next.profiles[0]) {
-                setView({ kind: 'parent', profileId: next.profiles[0].id });
-              } else {
-                setView({ kind: 'lock' });
-              }
+              setView({ kind: 'parent', profileId: next.profiles[0]?.id });
             }}
             onDeleteProfile={(pid) => {
               const now = Date.now();
@@ -1088,12 +1107,14 @@ export function App() {
                 trials: prev.trials.filter((t) => t.profileId !== pid),
                 deletedProfileIds: { ...(prev.deletedProfileIds ?? {}), [pid]: now },
               }), { immediateCloud: true });
-              if (updated.profiles[0]) {
-                setView({ kind: 'parent', profileId: updated.profiles[0].id });
-              } else {
-                setView({ kind: 'lock' });
-              }
+              setView({ kind: 'parent', profileId: updated.profiles[0]?.id });
             }}
+            onPlayAsChild={(pid) => {
+              soundEngine.playTap();
+              rememberLocalChild(pid);
+              setView({ kind: 'playroom', profileId: pid });
+            }}
+            onOpenClaimFamily={() => setGrownUpAuthMode('claim')}
             onAddProfile={() => setOnboardingOpen(true)}
             onExit={() => setView({ kind: 'lock' })}
           />
@@ -1105,7 +1126,17 @@ export function App() {
         theme={activeTheme}
         existingProfiles={family.profiles}
         familySalt={family.id}
+        isFamilyClaimed={isFamilyClaimed}
+        familyLabel={family.label}
         onCreate={handleCreateChild}
+        onStartPlaying={(profileId) => {
+          setOnboardingOpen(false);
+          setView({ kind: 'playroom', profileId });
+        }}
+        onClaimAccount={() => {
+          setOnboardingOpen(false);
+          setGrownUpAuthMode('claim');
+        }}
         onClose={() => setOnboardingOpen(false)}
       />
 
@@ -1120,45 +1151,48 @@ export function App() {
         onUnlock={() => {
           const target = pendingPinProfile;
           setPendingPinProfile(null);
-          if (target) setView({ kind: 'parent', profileId: target.id });
+          setView({ kind: 'parent', profileId: target?.id });
         }}
         onSaveNewPin={(newPin) => {
           const target = pendingPinProfile;
           const pinHash = hashParentPin(newPin, family.id);
-          const now = Date.now();
-          commitFamily((prev) => ({
-            ...prev,
-            profiles: prev.profiles.map((p) => ({
-              ...p,
-              settings: { ...p.settings, parentPinHash: pinHash },
-              updatedAt: now,
-            })),
-          }), { immediateCloud: true });
+          handleUpdateFamilyPinEverywhere(newPin, pinHash);
           setPendingPinProfile(null);
-          if (target) setView({ kind: 'parent', profileId: target.id });
+          setView({ kind: 'parent', profileId: target?.id });
         }}
       />
 
-      <ParentalGate
-        open={joinSyncGateOpen}
-        purpose="Confirm grown-up access to link this device with a Family Sync Code."
-        onCancel={() => setJoinSyncGateOpen(false)}
-        onPass={() => {
-          setJoinSyncGateOpen(false);
-          setJoinSyncModalOpen(true);
+      <GrownUpAuthModal
+        open={grownUpAuthMode !== null}
+        initialMode={grownUpAuthMode ?? 'signin'}
+        family={family}
+        theme={activeTheme}
+        onClose={() => setGrownUpAuthMode(null)}
+        onSignedIn={(remoteFamily) => handleGrownUpFamilySignedIn(remoteFamily)}
+        onClaimed={(claimedFamily, _pin, nextAction) => {
+          cloudSyncManager.markLinked(claimedFamily);
+          commitFamily(() => claimedFamily, { skipCloud: true });
+          setGrownUpAuthMode(null);
+          if (nextAction === 'add_child') {
+            setOnboardingOpen(true);
+          } else if (nextAction === 'parent') {
+            setView({ kind: 'parent', profileId: claimedFamily.profiles[0]?.id });
+          }
         }}
-      />
-
-      <JoinFamilyModal
-        open={joinSyncModalOpen}
-        localFamily={family}
-        onJoined={(merged) => {
-          setJoinSyncModalOpen(false);
-          cloudSyncManager.markLinked(merged);
-          commitFamily(() => merged, { skipCloud: true });
-          setView({ kind: 'lock' });
+        onOfflinePinFallback={(pin) => {
+          const pinHash = hashParentPin(pin, family.id);
+          handleUpdateFamilyPinEverywhere(pin, pinHash);
+          setGrownUpAuthMode(null);
+          setView({ kind: 'parent', profileId: activeProfile?.id ?? family.profiles[0]?.id });
         }}
-        onClose={() => setJoinSyncModalOpen(false)}
+        onUseLocalParentMode={
+          isFamilyClaimed && family.profiles[0]
+            ? () => {
+                setGrownUpAuthMode(null);
+                setPendingPinProfile(activeProfile ?? family.profiles[0]);
+              }
+            : undefined
+        }
       />
 
       <CapsuleRevealDialog

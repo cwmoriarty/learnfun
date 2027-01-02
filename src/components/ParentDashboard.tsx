@@ -19,13 +19,12 @@ import {
   updateChildProfileDetails,
 } from '../engine/storage';
 import {
-  createCloudFamily,
   deleteCloudFamily,
   registerPasscodeInCloud,
   type SyncStatusState,
 } from '../engine/cloudSync';
 import { GAME_BY_ID, GAMES } from '../games/registry';
-import { encodePasscodeNumber, getPasscodeItemLabel } from '../engine/pictureAuth';
+import { getPasscodeItemLabel } from '../engine/pictureAuth';
 import { UiIcon } from './Icons';
 import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
@@ -33,7 +32,6 @@ import { ParentalGate } from './ParentalGate';
 import { EditProfileModal } from './EditProfileModal';
 import { LegalComplianceModal } from './LegalComplianceModal';
 import { ModalDialog } from './ModalDialog';
-import { CopySyncCodeControl, JoinFamilyModal } from './CloudSyncModals';
 import { soundEngine } from '../engine/audio';
 
 type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'clinical' | 'passcodes' | 'settings';
@@ -48,10 +46,12 @@ interface ParentDashboardProps {
   onLinkCloudFamily: (merged: FamilySpace) => void;
   onUnlinkCloud: () => void;
   onUpdateProfile: (profileId: string, updater: (p: ChildProfile) => ChildProfile) => void;
-  onUpdateFamilyPin: (pinHash: string) => void;
+  onUpdateFamilyPin: (newPin: string, pinHash: string) => void;
   onUpdateDefaultTheme: (theme: ThemeId) => void;
   onReplaceFamily: (next: FamilySpace) => void;
   onDeleteProfile: (profileId: string) => void;
+  onPlayAsChild: (profileId: string) => void;
+  onOpenClaimFamily: () => void;
   onAddProfile: () => void;
   onExit: () => void;
 }
@@ -84,6 +84,8 @@ export function ParentDashboard({
   onUpdateDefaultTheme,
   onReplaceFamily,
   onDeleteProfile,
+  onPlayAsChild,
+  onOpenClaimFamily,
   onAddProfile,
   onExit,
 }: ParentDashboardProps) {
@@ -91,7 +93,6 @@ export function ParentDashboard({
   const [tab, setTab] = useState<ParentTab>('overview');
   const [editOpen, setEditOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
-  const [joinSyncOpen, setJoinSyncOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [newPin, setNewPin] = useState('');
@@ -131,15 +132,39 @@ export function ParentDashboard({
 
   if (!profile || !report) {
     return (
-      <div className="card-raised" style={{ textAlign: 'center', padding: 'var(--space-8)' }}>
-        <h1>Parent Mode</h1>
-        <p style={{ color: 'var(--ink-secondary)', marginTop: 8 }}>No child profiles yet.</p>
-        <div style={{ marginTop: 16, display: 'flex', justifyContent: 'center', gap: 12 }}>
+      <div className="card-raised" style={{ textAlign: 'center', padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)' }}>
+        <h1>Parent Mode{family.label && family.label !== 'Family Space' ? ` · ${family.label}` : ''}</h1>
+        {family.familyPasscode && (
+          <div className="family-passcode-hero" style={{ maxWidth: 380, width: '100%' }}>
+            <div className="family-passcode-hero-header">
+              <span className="family-passcode-hero-label">7-digit Family Passcode</span>
+              <button
+                type="button"
+                className="btn-quiet"
+                style={{ minBlockSize: 34, paddingInline: 10 }}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(family.familyPasscode!);
+                  soundEngine.playTap();
+                  showNote(`Copied Family Passcode ${family.familyPasscode}`, 'good');
+                }}
+              >
+                <UiIcon name="copy" size={15} />
+                <span>Copy</span>
+              </button>
+            </div>
+            <div className="family-passcode-hero-value tabular">{family.familyPasscode}</div>
+          </div>
+        )}
+        <p style={{ color: 'var(--ink-secondary)' }}>
+          Add your first child to set up their character and 5 secret pictures.
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
           <button type="button" className="btn-primary" onClick={onAddProfile}>
-            Add child
+            <UiIcon name="plus" size={18} />
+            <span>Add your first kid</span>
           </button>
           <button type="button" className="btn-quiet" onClick={onExit}>
-            Back
+            Back to sign in
           </button>
         </div>
       </div>
@@ -191,20 +216,6 @@ export function ParentDashboard({
       return;
     }
     window.print();
-  };
-
-  const handleEnableCloudSync = async () => {
-    setSyncBusy(true);
-    const res = await createCloudFamily(family);
-    setSyncBusy(false);
-    if (!res.ok) {
-      soundEngine.playNeutralTryAgain();
-      showNote(res.error, 'warn');
-      return;
-    }
-    soundEngine.playSuccess();
-    onLinkCloudFamily(res.family);
-    showNote('Cloud sync is on. Save your Sync Code to link other devices.', 'good');
   };
 
   const handleManualSync = async () => {
@@ -353,6 +364,13 @@ export function ParentDashboard({
               ))}
             </select>
           )}
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => onPlayAsChild(profile.id)}
+          >
+            <span>Play as {profile.name}</span>
+          </button>
           <button type="button" className="btn-quiet" onClick={() => setEditOpen(true)}>
             <UiIcon name="edit" />
             <span>Edit</span>
@@ -1060,7 +1078,7 @@ export function ParentDashboard({
         </section>
       )}
 
-      {/* TAB 5: ALL PASSCODES ON THIS DEVICE */}
+      {/* TAB 5: FAMILY PASSCODE & KID PICTURE KEYS */}
       {tab === 'passcodes' && (
         <section
           id="panel-passcodes"
@@ -1069,21 +1087,55 @@ export function ParentDashboard({
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
         >
           <div className="card-raised">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+              <div>
+                <h2>Grown-up Family Passcode</h2>
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginTop: 4 }}>
+                  Use this 7-digit passcode with your 4-digit PIN to sign in as a grown-up on any device.
+                </p>
+              </div>
+              {family.familyPasscode ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                  <code className="passcode-number-chip tabular" style={{ fontSize: '1.25rem', padding: '8px 14px' }}>
+                    {family.familyPasscode}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(family.familyPasscode!);
+                      soundEngine.playTap();
+                      showNote(`Copied Family Passcode ${family.familyPasscode}`, 'good');
+                    }}
+                  >
+                    <UiIcon name="copy" size={16} />
+                    <span>Copy</span>
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="btn-primary" onClick={onOpenClaimFamily}>
+                  <UiIcon name="key" size={16} />
+                  <span>Claim & get 7-digit passcode</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="card-raised">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
               <div>
-                <h2>All players on this device ({family.profiles.length})</h2>
+                <h2>Kid picture keys ({family.profiles.length})</h2>
                 <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginTop: 4 }}>
-                  Every user and picture passcode created on this machine. Tap the pictures backwards (or use the number) for Parent Mode.
+                  Each child signs in by tapping their 5 pictures.
                 </p>
               </div>
               <button type="button" className="btn-soft" onClick={onAddProfile}>
                 <UiIcon name="plus" size={16} />
-                <span>Add player</span>
+                <span>Add kid</span>
               </button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               {family.profiles.map((p) => {
-                const code = encodePasscodeNumber(p.pictureSequence);
                 const isSelected = p.id === profile.id;
                 const labels = p.pictureSequence.map((picId) => getPasscodeItemLabel(picId));
                 return (
@@ -1139,23 +1191,13 @@ export function ParentDashboard({
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                      {code && (
-                        <>
-                          <code className="passcode-number-chip tabular">{code}</code>
-                          <button
-                            type="button"
-                            className="btn-quiet"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(code);
-                              soundEngine.playTap();
-                              showNote(`Copied ${p.name}'s passcode number ${code}`, 'good');
-                            }}
-                          >
-                            <UiIcon name="copy" size={16} />
-                            <span>Copy</span>
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        className="btn-quiet"
+                        onClick={() => onPlayAsChild(p.id)}
+                      >
+                        Play
+                      </button>
                       {!isSelected && (
                         <button
                           type="button"
@@ -1357,49 +1399,55 @@ export function ParentDashboard({
           </div>
 
           <div className="card-raised">
-            <h2 style={{ marginBottom: 'var(--space-2)' }}>Cloud Sync</h2>
-            {!family.syncCode ? (
-              <div className="setting-row">
-                <span>Sync across devices</span>
-                <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            <h2 style={{ marginBottom: 'var(--space-2)' }}>Family Account</h2>
+            <div className="setting-row">
+              <span>7-digit Family Passcode</span>
+              {family.familyPasscode ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                  <code className="passcode-number-chip tabular">{family.familyPasscode}</code>
                   <button
                     type="button"
-                    className="btn-primary"
-                    disabled={syncBusy}
-                    onClick={() =>
-                      setGateAction({
-                        purpose: 'Confirm grown-up access to turn on Cloud Sync and create a Family Sync Code.',
-                        run: () => void handleEnableCloudSync(),
-                      })
-                    }
+                    className="btn-quiet"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(family.familyPasscode!);
+                      soundEngine.playTap();
+                      showNote(`Copied Family Passcode ${family.familyPasscode}`, 'good');
+                    }}
                   >
-                    <UiIcon name="cloud" size={16} />
-                    <span>{syncBusy ? 'Turning on…' : 'Turn on'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-soft"
-                    disabled={syncBusy}
-                    onClick={() =>
-                      setGateAction({
-                        purpose: 'Confirm grown-up access to link an existing Family Sync Code.',
-                        run: () => setJoinSyncOpen(true),
-                      })
-                    }
-                  >
-                    <UiIcon name="key" size={16} />
-                    <span>Join with code</span>
+                    <UiIcon name="copy" size={16} />
+                    <span>Copy</span>
                   </button>
                 </div>
-              </div>
-            ) : (
+              ) : (
+                <button type="button" className="btn-primary" onClick={onOpenClaimFamily}>
+                  <UiIcon name="key" size={16} />
+                  <span>Claim & get passcode</span>
+                </button>
+              )}
+            </div>
+            <div className="setting-row">
+              <span>Parent PIN</span>
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() => {
+                  setNewPin('');
+                  setPinDialogOpen(true);
+                }}
+              >
+                <UiIcon name="key" size={16} />
+                <span>
+                  {profile.settings.parentPinHash ||
+                  family.profiles.some((p) => p.settings.parentPinHash)
+                    ? 'Change PIN'
+                    : 'Set 4-digit PIN'}
+                </span>
+              </button>
+            </div>
+            {family.syncCode && (
               <>
                 <div className="setting-row">
-                  <span>Sync code</span>
-                  <CopySyncCodeControl syncCode={family.syncCode} />
-                </div>
-                <div className="setting-row">
-                  <span>Status</span>
+                  <span>Cloud sync</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                     <span className="tabular" style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
                       {syncStatusLabel}
@@ -1416,7 +1464,7 @@ export function ParentDashboard({
                   </div>
                 </div>
                 <div className="setting-row">
-                  <span>Device link</span>
+                  <span>Cloud data</span>
                   <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                     <button
                       type="button"
@@ -1424,10 +1472,10 @@ export function ParentDashboard({
                       disabled={syncBusy}
                       onClick={() =>
                         setGateAction({
-                          purpose: 'Confirm grown-up access to stop syncing on this device. Cloud copy is kept.',
+                          purpose: 'Confirm grown-up access to unlink this device. Cloud copy is kept.',
                           run: () => {
                             onUnlinkCloud();
-                            showNote('Unlinked this device from Cloud Sync.', 'good');
+                            showNote('Unlinked this device from cloud sync.', 'good');
                           },
                         })
                       }
@@ -1455,77 +1503,13 @@ export function ParentDashboard({
           </div>
 
           <div className="card-raised">
-            <h2 style={{ marginBottom: 'var(--space-3)' }}>Profiles & Security</h2>
+            <h2 style={{ marginBottom: 'var(--space-3)' }}>Profiles & Backup</h2>
             <div className="setting-row">
-              <span>{profile.name}'s picture key (forward)</span>
+              <span>{profile.name}'s 5-picture key</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {profile.pictureSequence.map((id, i) => (
                   <PasscodeTileArt key={i} id={id} theme={profile.settings.theme} size={42} />
                 ))}
-              </div>
-            </div>
-            <div className="setting-row">
-              <span>Parent Mode key (reverse)</span>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {[...profile.pictureSequence].reverse().map((id, i) => (
-                  <PasscodeTileArt key={i} id={id} theme={profile.settings.theme} size={42} />
-                ))}
-              </div>
-            </div>
-            {encodePasscodeNumber(profile.pictureSequence) && (
-              <div className="setting-row">
-                <span>Passcode number</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <code className="passcode-number-chip tabular">
-                    {encodePasscodeNumber(profile.pictureSequence)}
-                  </code>
-                  <button
-                    type="button"
-                    className="btn-quiet"
-                    onClick={() => {
-                      const num = encodePasscodeNumber(profile.pictureSequence);
-                      if (num) {
-                        void navigator.clipboard?.writeText(num);
-                        soundEngine.playTap();
-                        showNote(`Copied passcode number ${num}`, 'good');
-                      }
-                    }}
-                  >
-                    <UiIcon name="copy" size={16} />
-                    <span>Copy</span>
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="setting-row">
-              <span>Parent PIN lock</span>
-              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                {profile.settings.parentPinHash ||
-                family.profiles.some((p) => p.settings.parentPinHash) ? (
-                  <button
-                    type="button"
-                    className="btn-soft"
-                    onClick={() => {
-                      setNewPin('');
-                      setPinDialogOpen(true);
-                    }}
-                  >
-                    <UiIcon name="key" size={16} />
-                    <span>Change PIN</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn-soft"
-                    onClick={() => {
-                      setNewPin('');
-                      setPinDialogOpen(true);
-                    }}
-                  >
-                    <UiIcon name="key" size={16} />
-                    <span>Set 4-digit PIN</span>
-                  </button>
-                )}
               </div>
             </div>
             <div className="setting-row">
@@ -1658,7 +1642,7 @@ export function ParentDashboard({
         onClose={() => setPinDialogOpen(false)}
       >
         <p style={{ color: 'var(--ink-secondary)' }}>
-          Required with a math check whenever opening Parent Mode.
+          Used with your 7-digit Family Passcode and math check to open Parent Mode.
         </p>
         <form
           className="field-group"
@@ -1667,8 +1651,8 @@ export function ParentDashboard({
             e.preventDefault();
             if (newPin.length !== 4) return;
             soundEngine.playTap();
-            onUpdateFamilyPin(hashParentPin(newPin, family.id));
-            showNote('Parent PIN saved', 'good');
+            onUpdateFamilyPin(newPin, hashParentPin(newPin, family.id));
+            showNote('Parent PIN saved across devices', 'good');
             setPinDialogOpen(false);
             setNewPin('');
           }}
@@ -1699,20 +1683,6 @@ export function ParentDashboard({
           </div>
         </form>
       </ModalDialog>
-
-      <JoinFamilyModal
-        open={joinSyncOpen}
-        localFamily={family}
-        onJoined={(merged) => {
-          setJoinSyncOpen(false);
-          onLinkCloudFamily(merged);
-          if (merged.profiles[0] && !merged.profiles.some((p) => p.id === selectedId)) {
-            setSelectedId(merged.profiles[0].id);
-          }
-          showNote(`Linked family (${merged.profiles.length} player${merged.profiles.length === 1 ? '' : 's'}).`, 'good');
-        }}
-        onClose={() => setJoinSyncOpen(false)}
-      />
 
       <LegalComplianceModal open={legalOpen} onClose={() => setLegalOpen(false)} />
 
