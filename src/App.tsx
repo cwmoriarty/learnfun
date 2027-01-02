@@ -510,6 +510,48 @@ export function App() {
     }
   };
 
+  const handleAwardBonusMarble = (profileId: string) => {
+    let unlocked: WonderItem | null = null;
+    commitFamily((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => {
+        if (p.id !== profileId) return p;
+
+        const marbleCount = p.marbleCount + 1;
+        let marblesTowardCapsule = p.marblesTowardCapsule + 1;
+        let nextCapsuleThreshold = p.nextCapsuleThreshold;
+        let wonderShelfIds = p.wonderShelfIds;
+
+        if (marblesTowardCapsule >= nextCapsuleThreshold) {
+          const worldForDrop = resolveActiveWorld(p.activeWorldId, p.totalDeliberateSolves).id;
+          const candidate = pickNextWonderItem(wonderShelfIds, marbleCount + Date.now(), worldForDrop);
+          if (candidate) {
+            unlocked = candidate;
+            wonderShelfIds = [...wonderShelfIds, candidate.id];
+            marblesTowardCapsule = 0;
+            nextCapsuleThreshold = pickNextCapsuleThreshold(marbleCount, false);
+          } else {
+            marblesTowardCapsule = nextCapsuleThreshold;
+          }
+        }
+
+        return {
+          ...p,
+          marbleCount,
+          marblesTowardCapsule,
+          nextCapsuleThreshold,
+          wonderShelfIds,
+          updatedAt: Date.now(),
+        };
+      }),
+    }), { immediateCloud: true });
+
+    if (unlocked) {
+      soundEngine.playCapsuleReveal();
+      setRevealedWonder(unlocked);
+    }
+  };
+
   const handleStampOffScreenQuest = (profileId: string, questId: string) => {
     let unlocked: WonderItem | null = null;
     commitFamily((prev) => ({
@@ -960,6 +1002,7 @@ export function App() {
           <WonderShelfView
             ownedIds={activeProfile.wonderShelfIds}
             theme={activeTheme}
+            onEarnBonusMarble={() => handleAwardBonusMarble(activeProfile.id)}
             onBack={() => setView({ kind: 'playroom', profileId: activeProfile.id })}
           />
         )}

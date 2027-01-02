@@ -3366,3 +3366,154 @@ dialog.native-modal::backdrop {
 :root[data-reduced-motion='true'] .jumprope-note-pop {
   animation: none;
 }
+
+/* ==========================================================================
+   Toy Shelf Keepy Uppy Mini-Game
+   ========================================================================== */
+.wonder-shelf-tile {
+  position: relative;
+}
+
+.keepy-uppy-star-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 0.9rem;
+  color: #e0ab26;
+  pointer-events: none;
+}
+
+.keepy-uppy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 253, 246, 0.72), rgba(236, 244, 234, 0.86));
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.keepy-uppy-hud {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9020;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: min(680px, calc(100dvw - 28px));
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 2px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.keepy-uppy-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.keepy-uppy-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: var(--surface);
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.keepy-uppy-dot.filled {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.12);
+}
+
+.keepy-uppy-floor {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62px;
+  background: linear-gradient(180deg, rgba(164, 206, 158, 0.28) 0%, rgba(130, 184, 134, 0.48) 100%);
+  border-top: 2px dashed rgba(45, 106, 79, 0.28);
+  pointer-events: none;
+  z-index: 9001;
+}
+
+.keepy-uppy-shadow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 82px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(42, 35, 28, 0.34);
+  pointer-events: none;
+  z-index: 9002;
+  will-change: transform, opacity;
+}
+
+.keepy-uppy-sparkles {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9005;
+}
+
+.keepy-uppy-toy-btn {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 136px;
+  height: 136px;
+  min-width: 136px;
+  min-height: 136px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: radial-gradient(circle, rgba(255, 253, 246, 0.65) 0%, rgba(255, 253, 246, 0) 72%);
+  box-shadow: none;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 9010;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  will-change: transform;
+  filter: drop-shadow(0 8px 14px rgba(42, 35, 28, 0.2));
+}
+
+.keepy-uppy-toy-btn:hover {
+  background: radial-gradient(circle, rgba(255, 253, 246, 0.8) 0%, rgba(255, 253, 246, 0) 72%);
+  box-shadow: none;
+}
+
+.keepy-uppy-landed-pill {
+  position: fixed;
+  bottom: max(76px, calc(64px + env(safe-area-inset-bottom)));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9020;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 2px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  font-weight: 600;
+  font-size: 0.94rem;
+}

@@ -130,12 +130,20 @@ test.describe('learnfun Production E2E Suite', () => {
     await page.getByRole('button', { name: 'Switch turn to Mia' }).click();
     await expect(page.getByRole('button', { name: /Signed in as Mia/i })).toBeVisible();
 
-    // 3. Toy Shelf starter toy & body-portal fly-around animation (30 toys total)
+    // 3. Toy Shelf starter toy & Keepy Uppy mini-game -> 8 bounces earns +1 bonus marble
     await page.getByRole('button', { name: 'Toy shelf (1/30)' }).click();
     await expectZeroVerticalScroll(page);
-    await expect(page.getByText('1 of 30 toys')).toBeVisible();
+    await expect(page.getByText(/1 of 30 toys/i)).toBeVisible();
     await page.getByRole('button', { name: /Wood Top/i }).click();
-    await expect(page.locator('.roaming-toy-actor')).toBeVisible();
+    const keepyToy = page.locator('.roaming-toy-actor');
+    await expect(keepyToy).toBeVisible();
+    // Play Keepy Uppy to 8 bounces using keyboard/focus so the moving toy reliably awards +1 bonus marble
+    await keepyToy.focus();
+    for (let b = 0; b < 8; b++) {
+      await keepyToy.press('Space');
+    }
+    await expect(page.getByText(/\+1 bonus marble!/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Done' }).click();
     await page.getByRole('button', { name: 'Playroom' }).click();
 
     // 4. Sun & Moon hides Hint & opens Calm Corner with Read Aloud
