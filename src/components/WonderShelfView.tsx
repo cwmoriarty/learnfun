@@ -148,8 +148,8 @@ export function WonderShelfView({
 
     const prefersReduced =
       typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true';
-    const gravity = prefersReduced ? 260 : 540;
-    const maxFallSpeed = prefersReduced ? 210 : 410;
+    const gravity = prefersReduced ? 220 : 380;
+    const maxFallSpeed = prefersReduced ? 185 : 300;
 
     lastFrameRef.current = performance.now();
 

@@ -3500,16 +3500,16 @@ dialog.native-modal::backdrop {
 
 .keepy-uppy-landed-pill {
   position: fixed;
-  bottom: max(76px, calc(64px + env(safe-area-inset-bottom)));
+  top: 42%;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   z-index: 9020;
   display: flex;
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
   justify-content: center;
-  padding: 10px 18px;
+  padding: 12px 20px;
   border-radius: 999px;
   background: var(--surface-raised);
   border: 2px solid var(--border-strong);
