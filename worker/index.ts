@@ -40,7 +40,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
 };
 
 const LEGAL_PAGE_CSP =
@@ -375,12 +375,6 @@ async function recordRateLimitHit(env: WorkerEnv, ipHash: string, now: number): 
 
 async function recordFailedLogin(env: WorkerEnv, ipHash: string, now: number): Promise<void> {
   await recordRateLimitHit(env, ipHash, now);
-}
-
-async function clearFailedLogin(env: WorkerEnv, ipHash: string): Promise<void> {
-  await env.DB.prepare(`DELETE FROM passcode_rate_limits WHERE ip_hash = ?`)
-    .bind(ipHash)
-    .run();
 }
 
 /**
@@ -1046,7 +1040,6 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       );
     }
 
-    await clearFailedLogin(env, ipHash);
     const familyMeta = await getFamilyPasscodeMeta(env, regRow.sync_id);
 
     console.log(
@@ -1138,13 +1131,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         const claimedAt = existingPass?.claimed_at ?? now;
         let familyPasscode: string | null = existingPass?.family_passcode ?? null;
 
-        if (existingPass) {
-          await env.DB.prepare(
-            `UPDATE family_passcodes SET pin_hash = ?, updated_at = ? WHERE sync_id = ?`
-          )
-            .bind(pinHash, now, creds.syncId)
-            .run();
-        } else {
+        if (!existingPass) {
           familyPasscode = await insertUniqueFamilyPasscode(
             env,
             creds.syncId,
@@ -1193,6 +1180,13 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
             .run();
 
           if ((updateResult.meta?.changes ?? 0) > 0) {
+            if (existingPass) {
+              await env.DB.prepare(
+                `UPDATE family_passcodes SET pin_hash = ?, updated_at = ? WHERE sync_id = ?`
+              )
+                .bind(pinHash, now, creds.syncId)
+                .run();
+            }
             await syncFamilyPasscodesBestEffort(env, creds.syncId, creds.formatted, finalFamily, now);
             await pruneFoldedAndDeletedTrials(env, creds.syncId, finalFamily);
             await recordRateLimitHit(env, claimIpHash, now);
@@ -1408,7 +1402,6 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
       passRow.sync_id,
       stripSyncSecretsForCloud(parsed.family)
     );
-    await clearFailedLogin(env, ipHash);
 
     console.log(
       JSON.stringify({
