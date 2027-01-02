@@ -167,7 +167,7 @@ export const FREE_PLAY_TOYS: FreePlayMetadata[] = [
   {
     id: 'loom',
     title: 'Music Loom',
-    subtitle: 'Tap beads to make calm songs',
+    subtitle: 'Little friends jump over the rope to play songs',
     iconKey: 'loom',
   },
   {

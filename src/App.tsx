@@ -943,14 +943,14 @@ export function App() {
                         ? 'Draw with crayons, paint, and stamps!'
                         : view.toyId === 'jigsaw'
                           ? 'Match the 16 pieces to build the picture!'
-                          : 'Tap beads on the loom to weave a calm tune!'
+                          : 'Tap spots to add friends — watch them jump over the rope!'
                 }
               />
             )}
 
             {view.toyId === 'marbles' && <MarbleChimeBoard theme={activeTheme} />}
             {view.toyId === 'atelier' && <PatternAtelier />}
-            {view.toyId === 'loom' && <SoundLoom />}
+            {view.toyId === 'loom' && <SoundLoom theme={activeTheme} />}
             {view.toyId === 'draw' && <DrawingPad />}
             {view.toyId === 'jigsaw' && <PicturePuzzle />}
           </div>

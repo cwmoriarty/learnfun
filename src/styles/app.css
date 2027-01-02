@@ -3113,3 +3113,256 @@ dialog.native-modal::backdrop {
   border-top: var(--border-width) solid var(--border);
   background: var(--surface-subtle);
 }
+
+/* ==========================================================================
+   Jump-Rope Musical Meadow (SoundLoom Free Play)
+   ========================================================================== */
+.jumprope-loom-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(6px, 1dvh, 10px);
+}
+
+.jumprope-stage {
+  width: 100%;
+  max-width: 860px;
+  display: grid;
+  align-items: stretch;
+  gap: 8px;
+  padding: clamp(8px, 1.2dvh, 14px) clamp(10px, 1.6vw, 18px);
+  overflow-x: auto;
+}
+
+.jumprope-labels-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jumprope-rail-spacer {
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.jumprope-row-header {
+  height: clamp(44px, 6.2dvh, 52px);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.jumprope-note-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.jumprope-field-col {
+  position: relative;
+  min-width: 440px;
+  display: flex;
+  flex-direction: column;
+}
+
+.jumprope-mover-rail {
+  position: relative;
+  height: 44px;
+  width: 100%;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.jumprope-mover-actor {
+  position: absolute;
+  top: 2px;
+  will-change: left, transform;
+  filter: drop-shadow(0 2px 3px rgba(42, 35, 28, 0.18));
+}
+
+.jumprope-mover-actor--bottom {
+  top: -3px;
+}
+
+.jumprope-grass-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #eff7ea 0%, #e1f0da 100%);
+  border: 1.5px solid #b8d3ae;
+  box-shadow: inset 0 2px 6px rgba(45, 106, 79, 0.08);
+}
+
+.jumprope-rope-carrier {
+  position: absolute;
+  top: -12px;
+  bottom: -12px;
+  width: 36px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  will-change: left;
+  opacity: 0.92;
+}
+
+.jumprope-lane {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: center;
+  height: clamp(44px, 6.2dvh, 52px);
+  border-radius: 10px;
+}
+
+.jumprope-lane:nth-child(even) {
+  background: rgba(255, 253, 246, 0.32);
+}
+
+.jumprope-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.jumprope-spot-btn {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.jumprope-spot-btn:hover {
+  background: rgba(45, 106, 79, 0.08);
+  transform: none;
+  box-shadow: none;
+}
+
+.jumprope-spot-btn.active-beat {
+  background: rgba(246, 209, 103, 0.22);
+}
+
+.jumprope-empty-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 253, 246, 0.82);
+  border: 2px dashed;
+  opacity: 0.58;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.jumprope-spot-btn:hover .jumprope-empty-dot {
+  transform: scale(1.24);
+  opacity: 0.95;
+}
+
+.jumprope-char-shadow {
+  position: absolute;
+  bottom: 4px;
+  width: 26px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(42, 35, 28, 0.2);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.jumprope-char-shadow.jumping {
+  animation: jumprope-shadow-shrink 380ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.jumprope-char-actor {
+  position: relative;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+}
+
+.jumprope-char-actor.jumping {
+  animation: jumprope-char-leap 380ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.jumprope-note-pop {
+  position: absolute;
+  top: -15px;
+  right: -8px;
+  font-size: 1.28rem;
+  font-weight: 800;
+  pointer-events: none;
+  text-shadow: 0 1px 0 #ffffff, 0 -1px 0 #ffffff, 1px 0 0 #ffffff, -1px 0 0 #ffffff;
+  animation: jumprope-note-float 440ms ease-out forwards;
+}
+
+@keyframes jumprope-char-leap {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.1, 0.86);
+  }
+  36% {
+    transform: translate3d(0, -24px, 0) scale(0.93, 1.15);
+  }
+  70% {
+    transform: translate3d(0, -14px, 0) scale(1.04, 0.97);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes jumprope-shadow-shrink {
+  0% {
+    transform: scale(1.05);
+    opacity: 0.24;
+  }
+  40% {
+    transform: scale(0.55);
+    opacity: 0.1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.2;
+  }
+}
+
+@keyframes jumprope-note-float {
+  0% {
+    transform: translate3d(0, 4px, 0) scale(0.7);
+    opacity: 0;
+  }
+  30% {
+    transform: translate3d(2px, -6px, 0) scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(5px, -18px, 0) scale(0.95);
+    opacity: 0;
+  }
+}
+
+:root[data-reduced-motion='true'] .jumprope-char-actor.jumping {
+  animation: none;
+  transform: translateY(-5px) scale(1.06);
+}
+
+:root[data-reduced-motion='true'] .jumprope-char-shadow.jumping,
+:root[data-reduced-motion='true'] .jumprope-note-pop {
+  animation: none;
+}

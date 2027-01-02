@@ -177,6 +177,9 @@ test.describe('learnfun Production E2E Suite', () => {
 
     await page.getByRole('button', { name: 'Music Loom' }).click();
     await expectZeroVerticalScroll(page);
+    await expect(page.locator('.jumprope-rope-carrier')).toBeVisible();
+    await expect(page.locator('.jumprope-mover-actor')).toHaveCount(2);
+    await expect(page.locator('.jumprope-char-actor').first()).toBeVisible();
     await page.getByRole('button', { name: 'SK-1 Voice' }).click();
     await expect(page.locator('button[aria-label^="Record voice"]')).toHaveCount(6);
     await page.getByRole('button', { name: 'Playroom' }).click();
