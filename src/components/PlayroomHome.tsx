@@ -106,7 +106,6 @@ export function PlayroomHome({
       <section aria-labelledby="freeplay-heading">
         <div className="section-heading">
           <h2 id="freeplay-heading">Free play</h2>
-          <span className="section-meta">No scores. Just play.</span>
         </div>
         <div className="freeplay-grid">
           {FREE_PLAY_TOYS.map((toy) => (
