@@ -105,13 +105,13 @@ export function PictureLockScreen({
   onRequestParentRecovery,
 }: PictureLockScreenProps) {
   const hasLegacyProfile = profiles.some((p) => p.pictureSequence.length === LEGACY_PASSWORD_LENGTH);
-  const allLegacyOnly = profiles.length > 0 && profiles.every((p) => p.pictureSequence.length === LEGACY_PASSWORD_LENGTH);
 
   const [entered, setEntered] = useState<string[]>([]);
   const [showPicturePadOnEmpty, setShowPicturePadOnEmpty] = useState(false);
   const [signInMode, setSignInMode] = useState<'kid' | 'parent' | 'number'>('kid');
   const [numberInput, setNumberInput] = useState('');
-  const [legacyMode, setLegacyMode] = useState(allLegacyOnly);
+  // Always default to the production 5-category ST Math passcode; legacy 4-picture stays an explicit toggle.
+  const [legacyMode, setLegacyMode] = useState(false);
   const [checkingCloud, setCheckingCloud] = useState(false);
   const [status, setStatus] = useState<{ tone: 'neutral' | 'warn' | 'good'; text: string }>({
     tone: 'neutral',
@@ -147,8 +147,8 @@ export function PictureLockScreen({
   }, []);
 
   useEffect(() => {
-    if (allLegacyOnly) setLegacyMode(true);
-  }, [allLegacyOnly]);
+    if (!hasLegacyProfile) setLegacyMode(false);
+  }, [hasLegacyProfile]);
 
   const currentItems = useMemo(() => {
     if (legacyMode) {
