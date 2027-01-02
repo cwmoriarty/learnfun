@@ -61,6 +61,38 @@ type AppView =
 
 const LOCAL_SIGNED_IN_KEY = 'learnfun.localSignedInIds.v1';
 
+interface KidAmbientTheme {
+  bg: string;
+  bar: string;
+  ring: string;
+  pill: string;
+}
+
+const KID_AMBIENT_THEMES: Record<string, KidAmbientTheme> = {
+  red: { bg: '#faf0ee', bar: '#f5dbd6', ring: '#df5d52', pill: '#fff6f4' },
+  blue: { bg: '#edf5fb', bar: '#d6e8f6', ring: '#5a98c8', pill: '#f5faff' },
+  yellow: { bg: '#fdf7e6', bar: '#f8e8b8', ring: '#e0ab26', pill: '#fffdf2' },
+  green: { bg: '#edf6f0', bar: '#d4eadc', ring: '#3d8b63', pill: '#f4fbf6' },
+  purple: { bg: '#f4effa', bar: '#e4d8f4', ring: '#8b6ab0', pill: '#faf7ff' },
+  pink: { bg: '#fdf0f4', bar: '#f8d8e2', ring: '#e37e93', pill: '#fff7fa' },
+  stripe: { bg: '#edf3f9', bar: '#d5e4f2', ring: '#4977a8', pill: '#f5f9fd' },
+};
+
+const FALLBACK_AMBIENT_KEYS = ['green', 'blue', 'yellow', 'red', 'purple', 'pink'] as const;
+
+function getKidAmbientTheme(profile: ChildProfile | null): KidAmbientTheme | null {
+  if (!profile) return null;
+  if (profile.jacketId && profile.jacketId !== 'none' && KID_AMBIENT_THEMES[profile.jacketId]) {
+    return KID_AMBIENT_THEMES[profile.jacketId];
+  }
+  let hash = 0;
+  for (let i = 0; i < profile.id.length; i++) {
+    hash = (hash * 31 + profile.id.charCodeAt(i)) >>> 0;
+  }
+  const key = FALLBACK_AMBIENT_KEYS[hash % FALLBACK_AMBIENT_KEYS.length];
+  return KID_AMBIENT_THEMES[key];
+}
+
 function loadLocalSignedInIds(): string[] {
   try {
     const raw = localStorage.getItem(LOCAL_SIGNED_IN_KEY);
@@ -461,103 +493,177 @@ export function App() {
   const showChildNameCard = Boolean(
     activeProfile && view.kind !== 'lock' && view.kind !== 'parent'
   );
-  const switchableProfiles = showChildNameCard && activeProfile
-    ? family.profiles.filter(
-        (p) => p.id === activeProfile.id || localSignedInIds.includes(p.id)
-      )
-    : [];
+  const kidAmbient = showChildNameCard ? getKidAmbientTheme(activeProfile) : null;
+  const switchableProfiles =
+    showChildNameCard && activeProfile
+      ? family.profiles.filter(
+          (p) =>
+            p.id === activeProfile.id ||
+            localSignedInIds.includes(p.id) ||
+            family.profiles.length > 1
+        )
+      : [];
+  const otherSiblings =
+    showChildNameCard && activeProfile
+      ? switchableProfiles.filter((p) => p.id !== activeProfile.id).slice(0, 3)
+      : [];
+
+  const handleSwitchChildTurn = (nextProfile: ChildProfile) => {
+    soundEngine.playTap();
+    setSwitcherOpen(false);
+    rememberLocalChild(nextProfile.id);
+    if (activeProfile?.id !== nextProfile.id) {
+      setView({ kind: 'playroom', profileId: nextProfile.id });
+      if (familyRef.current.syncCode) {
+        void cloudSyncManager.syncNow(familyRef.current);
+      }
+    }
+  };
 
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${kidAmbient ? 'kid-tinted' : ''}`}
+      style={
+        kidAmbient
+          ? ({
+              '--kid-bg': kidAmbient.bg,
+              '--kid-bar': kidAmbient.bar,
+              '--kid-ring': kidAmbient.ring,
+              '--kid-pill': kidAmbient.pill,
+            } as React.CSSProperties)
+          : undefined
+      }
+    >
       <a href="#main-content" className="visually-hidden">
         Skip to content
       </a>
 
-      <header className="topbar no-print">
+      <header className={`topbar no-print ${kidAmbient ? 'kid-tinted-bar' : ''}`}>
         {showChildNameCard && activeProfile ? (
-          <div className="player-switcher-wrap" ref={switcherRef}>
-            <button
-              type="button"
-              className="topbar-player-card"
-              aria-haspopup="menu"
-              aria-expanded={switcherOpen}
-              aria-label={`Switch player (signed in as ${activeProfile.name})`}
-              onClick={() => {
-                soundEngine.playTap();
-                setSwitcherOpen((o) => !o);
-              }}
-            >
-              <AvatarCharacter
-                id={activeProfile.avatarId}
-                jacketId={activeProfile.jacketId}
-                theme={activeTheme}
-                size={36}
-              />
-              <span className="topbar-player-name">{activeProfile.name}</span>
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                style={{
-                  opacity: 0.72,
-                  transform: switcherOpen ? 'rotate(180deg)' : undefined,
-                  transition: 'transform 150ms ease',
+          <div className="topbar-turn-group">
+            <div className="player-switcher-wrap" ref={switcherRef}>
+              <button
+                type="button"
+                className="topbar-player-card"
+                aria-haspopup="menu"
+                aria-expanded={switcherOpen}
+                aria-label={`Signed in as ${activeProfile.name}. Tap to switch player.`}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setSwitcherOpen((o) => !o);
                 }}
               >
-                <path d="M4 6l4 4 4-4" />
-              </svg>
-            </button>
+                <span className="topbar-player-avatar-ring">
+                  <AvatarCharacter
+                    id={activeProfile.avatarId}
+                    jacketId={activeProfile.jacketId}
+                    theme={activeTheme}
+                    size={52}
+                  />
+                </span>
+                <span className="topbar-player-name">{activeProfile.name}</span>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{
+                    opacity: 0.72,
+                    transform: switcherOpen ? 'rotate(180deg)' : undefined,
+                    transition: 'transform 150ms ease',
+                  }}
+                >
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </button>
 
-            {switcherOpen && (
-              <div className="player-switcher-menu" role="menu" aria-label="Switch player">
-                {switchableProfiles.map((p) => {
-                  const isCurrent = p.id === activeProfile.id;
+              {switcherOpen && (
+                <div className="player-switcher-menu" role="menu" aria-label="Switch player">
+                  {switchableProfiles.map((p) => {
+                    const isCurrent = p.id === activeProfile.id;
+                    const pAmbient = getKidAmbientTheme(p);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isCurrent}
+                        className={`player-switcher-item ${isCurrent ? 'current' : ''}`}
+                        style={
+                          pAmbient
+                            ? {
+                                borderColor: isCurrent ? pAmbient.ring : undefined,
+                                background: isCurrent ? pAmbient.bar : pAmbient.bg,
+                              }
+                            : undefined
+                        }
+                        onClick={() => handleSwitchChildTurn(p)}
+                      >
+                        <AvatarCharacter
+                          id={p.avatarId}
+                          jacketId={p.jacketId}
+                          theme={p.settings.theme}
+                          size={44}
+                        />
+                        <span className="player-switcher-item-name">{p.name}</span>
+                        {isCurrent && <UiIcon name="check" size={16} />}
+                      </button>
+                    );
+                  })}
+                  <div className="player-switcher-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="player-switcher-action"
+                    onClick={() => {
+                      soundEngine.playTap();
+                      setSwitcherOpen(false);
+                      setView({ kind: 'lock' });
+                    }}
+                  >
+                    <UiIcon name="lock" size={16} />
+                    <span>Sign in another player</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 1-tap Turn-Taking sibling chips right in the header */}
+            {otherSiblings.length > 0 && (
+              <div className="turn-chips" role="group" aria-label="Take turns">
+                {otherSiblings.map((sib) => {
+                  const sibAmbient = getKidAmbientTheme(sib);
                   return (
                     <button
-                      key={p.id}
+                      key={sib.id}
                       type="button"
-                      role="menuitemradio"
-                      aria-checked={isCurrent}
-                      className={`player-switcher-item ${isCurrent ? 'current' : ''}`}
-                      onClick={() => {
-                        soundEngine.playTap();
-                        setSwitcherOpen(false);
-                        if (!isCurrent) {
-                          setView({ kind: 'playroom', profileId: p.id });
-                        }
-                      }}
+                      className="turn-chip"
+                      style={
+                        sibAmbient
+                          ? {
+                              background: sibAmbient.pill,
+                              borderColor: sibAmbient.ring,
+                            }
+                          : undefined
+                      }
+                      aria-label={`Switch turn to ${sib.name}`}
+                      onClick={() => handleSwitchChildTurn(sib)}
                     >
                       <AvatarCharacter
-                        id={p.avatarId}
-                        jacketId={p.jacketId}
-                        theme={p.settings.theme}
-                        size={38}
+                        id={sib.avatarId}
+                        jacketId={sib.jacketId}
+                        theme={sib.settings.theme}
+                        size={32}
                       />
-                      <span className="player-switcher-item-name">{p.name}</span>
-                      {isCurrent && <UiIcon name="check" size={16} />}
+                      <span>{sib.name}</span>
                     </button>
                   );
                 })}
-                <div className="player-switcher-divider" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="player-switcher-action"
-                  onClick={() => {
-                    soundEngine.playTap();
-                    setSwitcherOpen(false);
-                    setView({ kind: 'lock' });
-                  }}
-                >
-                  <UiIcon name="lock" size={16} />
-                  <span>Sign in another player</span>
-                </button>
               </div>
             )}
           </div>

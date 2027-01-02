@@ -1670,7 +1670,7 @@ dialog.learnfun-dialog::backdrop {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 60;
+  z-index: 9999;
   overflow: hidden;
 }
 
@@ -2130,8 +2130,26 @@ dialog.learnfun-dialog::backdrop {
 }
 
 /* ==========================================================================
-   Top-Left Child Name Card & Quick Local Player Switcher
+   Top-Left Child Name Card, Per-Kid Color Identity & 1-Tap Turn Switcher
    ========================================================================== */
+.app-shell.kid-tinted {
+  background: var(--kid-bg);
+  transition: background-color 280ms var(--ease-standard);
+}
+
+.topbar.kid-tinted-bar {
+  background: var(--kid-bar);
+  border-bottom: 3px solid var(--kid-ring);
+  padding-block: 6px;
+}
+
+.topbar-turn-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .player-switcher-wrap {
   position: relative;
 }
@@ -2140,26 +2158,71 @@ dialog.learnfun-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  min-block-size: 46px;
-  padding: 4px 14px 4px 8px;
+  min-block-size: 58px;
+  padding: 4px 16px 4px 6px;
   border-radius: 999px;
-  background: var(--surface-raised);
-  border: 1.5px solid var(--border-strong);
-  box-shadow: 0 3px 0 rgba(42, 35, 28, 0.14), var(--shadow-sm);
+  background: var(--kid-pill, var(--surface-raised));
+  border: 2.5px solid var(--kid-ring, var(--accent));
+  box-shadow: 0 3px 0 rgba(42, 35, 28, 0.16), var(--shadow-sm);
   color: var(--ink);
 }
 
 .topbar-player-card:hover {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-tint) 45%, var(--surface-raised));
+  border-color: var(--kid-ring, var(--accent));
   transform: translateY(-1px);
-  box-shadow: 0 4px 0 rgba(42, 35, 28, 0.16), var(--shadow-md);
+  box-shadow: 0 5px 0 rgba(42, 35, 28, 0.18), var(--shadow-md);
+}
+
+.topbar-player-avatar-ring {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--kid-ring, var(--accent));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .topbar-player-name {
+  font-weight: 700;
+  font-size: 1.22rem;
+  letter-spacing: -0.015em;
+}
+
+.turn-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.turn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 40px;
+  padding: 3px 11px 3px 5px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  font-size: 0.88rem;
   font-weight: 600;
-  font-size: 1.06rem;
-  letter-spacing: -0.01em;
+  color: var(--ink);
+  opacity: 0.88;
+  box-shadow: 0 2px 0 rgba(42, 35, 28, 0.12);
+}
+
+.turn-chip:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 rgba(42, 35, 28, 0.16);
+}
+
+@media (max-width: 720px) {
+  .turn-chips {
+    display: none;
+  }
 }
 
 .player-switcher-menu {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ThemeId } from '../types/models';
 import { WONDER_ITEMS } from '../engine/wonderShelf';
 import { WonderMiniatureArt, UiIcon } from './Icons';
@@ -164,7 +165,8 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
       return;
     }
 
-    const tick = (now: number) => {
+    const tick = () => {
+      const now = Date.now();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       setRoaming((prev) => {
@@ -174,18 +176,21 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
           if (t >= 1) continue;
           const pose = computeRoamPose(r, Math.max(0, t), vw, vh);
           const trails = r.trails
-            .map((p) => ({ ...p, opacity: p.opacity - 0.045 }))
+            .map((p) => ({ ...p, opacity: p.opacity - 0.04 }))
             .filter((p) => p.opacity > 0.04);
-          if (trails.length === 0 || Math.hypot(pose.x - trails[trails.length - 1].x, pose.y - trails[trails.length - 1].y) > 22) {
+          if (
+            trails.length === 0 ||
+            Math.hypot(pose.x - trails[trails.length - 1].x, pose.y - trails[trails.length - 1].y) > 20
+          ) {
             trails.push({
-              x: pose.x + (Math.random() - 0.5) * 14,
-              y: pose.y + (Math.random() - 0.5) * 14,
+              x: pose.x + (Math.random() - 0.5) * 16,
+              y: pose.y + (Math.random() - 0.5) * 16,
               color: SPARKLE_COLORS[(r.uid + trails.length) % SPARKLE_COLORS.length],
-              opacity: 0.85,
-              size: 6 + ((r.uid + trails.length) % 4) * 2,
+              opacity: 0.9,
+              size: 7 + ((r.uid + trails.length) % 4) * 2.5,
             });
           }
-          next.push({ ...r, ...pose, trails: trails.slice(-14) });
+          next.push({ ...r, ...pose, trails: trails.slice(-16) });
         }
         return next;
       });
@@ -205,9 +210,7 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
     soundEngine.playTone(chimeHz, 0.44, 0.072);
     soundEngine.triggerHaptic('light');
 
-    const prefersReduced =
-      document.documentElement.dataset.reducedMotion === 'true' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced = document.documentElement.dataset.reducedMotion === 'true';
 
     if (prefersReduced) {
       setReducedActiveId(id);
@@ -233,8 +236,8 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
       startX,
       startY,
       dir,
-      startedAt: performance.now(),
-      durationMs: 2400,
+      startedAt: Date.now(),
+      durationMs: 2600,
       x: startX,
       y: startY,
       rotation: 0,
@@ -320,37 +323,40 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
         })}
       </div>
 
-      {/* Full-viewport overlay for toys animating around the screen */}
-      {roaming.length > 0 && (
-        <div className="roaming-toy-layer" aria-hidden="true">
-          {roaming.map((r) => (
-            <div key={r.uid}>
-              {r.trails.map((p, idx) => (
-                <span
-                  key={idx}
-                  className="roaming-toy-sparkle"
+      {/* Full-viewport portal overlay for toys animating around the screen */}
+      {roaming.length > 0 &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="roaming-toy-layer" aria-hidden="true">
+            {roaming.map((r) => (
+              <div key={r.uid}>
+                {r.trails.map((p, idx) => (
+                  <span
+                    key={idx}
+                    className="roaming-toy-sparkle"
+                    style={{
+                      left: p.x,
+                      top: p.y,
+                      width: p.size,
+                      height: p.size,
+                      background: p.color,
+                      opacity: p.opacity,
+                    }}
+                  />
+                ))}
+                <div
+                  className="roaming-toy-actor"
                   style={{
-                    left: p.x,
-                    top: p.y,
-                    width: p.size,
-                    height: p.size,
-                    background: p.color,
-                    opacity: p.opacity,
+                    transform: `translate3d(${r.x}px, ${r.y}px, 0) translate(-50%, -50%) rotate(${r.rotation.toFixed(1)}deg) scale(${r.scaleX.toFixed(3)}, ${r.scaleY.toFixed(3)})`,
                   }}
-                />
-              ))}
-              <div
-                className="roaming-toy-actor"
-                style={{
-                  transform: `translate3d(${r.x}px, ${r.y}px, 0) translate(-50%, -50%) rotate(${r.rotation.toFixed(1)}deg) scale(${r.scaleX.toFixed(3)}, ${r.scaleY.toFixed(3)})`,
-                }}
-              >
-                <WonderMiniatureArt id={r.toyId} size={88} />
+                >
+                  <WonderMiniatureArt id={r.toyId} size={108} />
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
