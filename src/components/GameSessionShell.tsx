@@ -13,9 +13,12 @@ import {
 } from '../engine/adaptive';
 import { GAME_BY_ID } from '../games/registry';
 import { soundEngine } from '../engine/audio';
+import { pickOffScreenQuest, resolveActiveWorld } from '../engine/worlds';
 import { UiIcon } from './Icons';
+import { WorldEmblem } from './WorldArt';
 import { ErrorBoundary } from './ErrorBoundary';
 import { GameHowToPlayModal } from './GameHowToPlayModal';
+import { CalmCornerModal } from './CalmCornerModal';
 import { KawaiiGuideBubble, type KawaiiMood } from './KawaiiGuide';
 
 import { MatricesGame } from '../games/views/MatricesGame';
@@ -30,6 +33,8 @@ import { SlidingGame } from '../games/views/SlidingGame';
 import { MastermindGame } from '../games/views/MastermindGame';
 import { SudokuGame } from '../games/views/SudokuGame';
 import { TrailsGame } from '../games/views/TrailsGame';
+import { FeelingsGame } from '../games/views/FeelingsGame';
+import { PerspectiveGame } from '../games/views/PerspectiveGame';
 
 const GAME_COMPONENTS: Record<GameId, React.ComponentType<GameComponentProps>> = {
   matrices: MatricesGame,
@@ -44,6 +49,8 @@ const GAME_COMPONENTS: Record<GameId, React.ComponentType<GameComponentProps>> =
   mastermind: MastermindGame,
   sudoku: SudokuGame,
   trails: TrailsGame,
+  feelings: FeelingsGame,
+  perspective: PerspectiveGame,
 };
 
 function getMaxHintsForGame(gameId: GameId, difficulty: number): number {
@@ -169,6 +176,10 @@ export function GameSessionShell({
   } | null>(null);
   const [pendingSunset, setPendingSunset] = useState(false);
   const [sunsetReached, setSunsetReached] = useState(false);
+  const [calmOpen, setCalmOpen] = useState(false);
+
+  const activeWorld = resolveActiveWorld(profile.activeWorldId, profile.totalDeliberateSolves);
+  const offScreenQuest = pickOffScreenQuest(activeWorld, profile.totalDeliberateSolves + stepIdx);
 
   // Lock single-game difficulty for the active puzzle so rating changes after onComplete
   // NEVER remount a live puzzle underneath the open feedback banner.
@@ -489,6 +500,27 @@ export function GameSessionShell({
             threshold={profile.nextCapsuleThreshold}
             pulse={jarPulse}
           />
+          <span
+            className="world-pill-mini"
+            style={{ background: activeWorld.tint, borderColor: activeWorld.border, color: activeWorld.accent }}
+            title={`Adventure World: ${activeWorld.name}`}
+          >
+            <WorldEmblem id={activeWorld.id} size={20} />
+            <span>{activeWorld.shortName}</span>
+          </span>
+          <button
+            type="button"
+            className="btn-soft"
+            style={{ minHeight: 40, paddingInline: 12, fontSize: '0.86rem' }}
+            onClick={() => {
+              soundEngine.playBreathPause();
+              setCalmOpen(true);
+            }}
+            aria-label="Open Calm Corner"
+            title="Calm Corner breathing break"
+          >
+            <span>Calm</span>
+          </button>
           <button
             type="button"
             className="btn-quiet"
@@ -620,14 +652,33 @@ export function GameSessionShell({
             )}
             <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
               {betweenState.finishedFlow ? (
-                <>
-                  <button type="button" className="btn-primary" style={{ minHeight: 56, paddingInline: 28, fontSize: '1.05rem' }} onClick={onExit}>
-                    Back
-                  </button>
-                  <button type="button" className="btn-soft" style={{ minHeight: 56, paddingInline: 24, fontSize: '1.02rem' }} onClick={onOpenFreePlay}>
-                    Free play
-                  </button>
-                </>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)', maxWidth: 560 }}>
+                  <div
+                    className="card"
+                    style={{
+                      padding: 'var(--space-3) var(--space-4)',
+                      background: activeWorld.tint,
+                      borderColor: activeWorld.border,
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: activeWorld.accent }}>
+                      OFF-SCREEN QUEST · {activeWorld.name.toUpperCase()}
+                    </div>
+                    <div style={{ fontWeight: 600, marginTop: 2 }}>{offScreenQuest.title}</div>
+                    <p style={{ fontSize: '0.9rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+                      {offScreenQuest.prompt}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button type="button" className="btn-primary" style={{ minHeight: 52, paddingInline: 28, fontSize: '1.04rem' }} onClick={onExit}>
+                      Playroom
+                    </button>
+                    <button type="button" className="btn-soft" style={{ minHeight: 52, paddingInline: 24, fontSize: '1rem' }} onClick={onOpenFreePlay}>
+                      Free play
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <button type="button" className="btn-primary" style={{ minHeight: 56, paddingInline: 30, fontSize: '1.06rem' }} onClick={handleNext}>
                   {betweenState.retrySameStep ? 'Try a fresh one' : 'Next puzzle'}
@@ -644,6 +695,8 @@ export function GameSessionShell({
         theme={profile.settings.theme}
         onClose={() => setHelpOpen(false)}
       />
+
+      <CalmCornerModal open={calmOpen} onClose={() => setCalmOpen(false)} />
     </div>
   );
 }

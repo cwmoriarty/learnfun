@@ -120,6 +120,24 @@ export const GAMES: GameMetadata[] = [
     baseMinPlausibleMs: 1200,
     iconKey: 'trails',
   },
+  {
+    id: 'feelings',
+    title: 'Body & Storm',
+    classicOrigin: 'Mahler Interoception Curriculum & Ross Greene CPS',
+    domain: 'social_emotional',
+    shortCue: 'Notice body clues and pick a helpful reset tool',
+    baseMinPlausibleMs: 1800,
+    iconKey: 'feelings',
+  },
+  {
+    id: 'perspective',
+    title: 'Two Shoes',
+    classicOrigin: 'Wellman Theory of Mind & Milton Double Empathy',
+    domain: 'social_emotional',
+    shortCue: 'Step into two friends’ shoes to find what helps both',
+    baseMinPlausibleMs: 1800,
+    iconKey: 'perspective',
+  },
 ];
 
 export const GAME_BY_ID: Record<GameId, GameMetadata> = Object.fromEntries(

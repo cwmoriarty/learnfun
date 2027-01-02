@@ -9,3 +9,7 @@ tsconfig.tsbuildinfo
 apps/ios/learnfun.xcodeproj
 apps/ios/Resources/WebDist
 apps/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+# Playwright E2E artifacts
+test-results/
+playwright-report/

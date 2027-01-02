@@ -10,6 +10,14 @@ export type AvatarJacketId =
   | 'pink'
   | 'stripe';
 
+export type WorldId =
+  | 'meadow'
+  | 'island'
+  | 'ice_cave'
+  | 'observatory'
+  | 'coral_reef'
+  | 'starlight';
+
 export type CognitiveDomain =
   | 'fluid_reasoning'
   | 'executive_planning'
@@ -17,7 +25,8 @@ export type CognitiveDomain =
   | 'working_memory'
   | 'inhibitory_control'
   | 'visuospatial'
-  | 'processing_speed';
+  | 'processing_speed'
+  | 'social_emotional';
 
 export type GameId =
   | 'matrices'
@@ -31,7 +40,9 @@ export type GameId =
   | 'sliding'
   | 'mastermind'
   | 'sudoku'
-  | 'trails';
+  | 'trails'
+  | 'feelings'
+  | 'perspective';
 
 export type FreePlayId = 'marbles' | 'atelier' | 'loom' | 'draw' | 'jigsaw';
 
@@ -90,6 +101,7 @@ export interface ChildProfile {
   name: string;
   avatarId: string;
   jacketId?: AvatarJacketId;
+  activeWorldId?: WorldId;
   age: number; // 4..10
   /** Picture IDs stored locally in Family Space so parent can inspect/reset if needed */
   pictureSequence: string[];

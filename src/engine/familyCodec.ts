@@ -11,8 +11,10 @@ import type {
   GuessClass,
   ThemeId,
   TrialRecord,
+  WorldId,
 } from '../types/models';
 import { ALL_DOMAINS, createInitialDomainSkills } from './adaptive';
+import { VALID_WORLD_IDS } from './worlds';
 import {
   hashSequence,
   isValidStoredProfileSequence,
@@ -52,6 +54,8 @@ const VALID_GAME_IDS = new Set<GameId>([
   'mastermind',
   'sudoku',
   'trails',
+  'feelings',
+  'perspective',
 ]);
 const VALID_DOMAINS = new Set<CognitiveDomain>(ALL_DOMAINS);
 const VALID_GUESS_CLASSES = new Set<GuessClass>([
@@ -258,6 +262,9 @@ export function importFamilyJson(
       avatarId: typeof p.avatarId === 'string' ? p.avatarId : 'fox',
       jacketId: VALID_JACKETS.has(p.jacketId as AvatarJacketId)
         ? (p.jacketId as AvatarJacketId)
+        : undefined,
+      activeWorldId: VALID_WORLD_IDS.has(p.activeWorldId as WorldId)
+        ? (p.activeWorldId as WorldId)
         : undefined,
       age,
       pictureSequence: seq,

@@ -55,6 +55,14 @@ const HOW_TO_COPY: Record<GameId, { line: string; step: string }> = {
     line: 'Connect the markers in order from start to finish.',
     step: 'When you see circles and squares, switch back and forth: Circle 1, Square 1, Circle 2, Square 2.',
   },
+  feelings: {
+    line: 'Listen to the story and look at the character’s body clues.',
+    step: 'Pick the helpful tool that supports their body and keeps them feeling safe.',
+  },
+  perspective: {
+    line: 'Read what both friends see, feel, or prefer in their speech bubbles.',
+    step: 'Step into their shoes to pick what matches their view or helps both friends.',
+  },
 };
 
 function HowToDiagram({ gameId }: { gameId: GameId }) {

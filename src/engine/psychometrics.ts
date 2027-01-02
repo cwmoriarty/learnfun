@@ -6,6 +6,8 @@ import type {
 } from '../types/models';
 import { ALL_DOMAINS, DOMAIN_LABELS, ageExpectedRating } from './adaptive';
 
+export type ReliabilityBand = 'preliminary' | 'emerging' | 'stable';
+
 export interface DomainSummary {
   domain: CognitiveDomain;
   label: string;
@@ -13,10 +15,30 @@ export interface DomainSummary {
   expectedForAge: number;
   deltaFromAge: number;
   trials: number;
+  reliability: ReliabilityBand;
+  semPct: number;
   accuracyPct: number;
   medianRtMs: number;
   medianFirstMoveMs: number;
   rapidGuessPct: number;
+}
+
+export interface ExGaussianEstimate {
+  sampleSize: number;
+  muMs: number;
+  sigmaMs: number;
+  tauMs: number;
+  iivCvPct: number;
+  interpretation: 'insufficient' | 'steady' | 'moderate_variability' | 'elevated_tail_lapses';
+}
+
+export interface WeeklyTrendPoint {
+  weekKey: string;
+  label: string;
+  trials: number;
+  accuracyPct: number;
+  guessingPct: number;
+  medianRtMs: number;
 }
 
 export type FlagKind = 'strength' | 'watch' | 'alert';
@@ -79,6 +101,8 @@ export interface ParentAnalyticsReport {
   domains: DomainSummary[];
   fatigueBuckets: FatigueBucket[];
   sessionTrend: SessionTrendPoint[];
+  weeklyTrend: WeeklyTrendPoint[];
+  exGaussian: ExGaussianEstimate;
   clinicalMetrics: ClinicalTaskMetrics;
   recommendedSunsetMinutes: number;
   flags: ScreeningFlag[];
@@ -100,6 +124,61 @@ function coeffOfVariation(values: number[]): number {
   if (mean <= 0) return 0;
   const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length;
   return Math.sqrt(variance) / mean;
+}
+
+/**
+ * Method-of-moments Ex-Gaussian proxy (Lacouture & Cousineau, 2008) on deliberate reaction times.
+ * Separates baseline speed (mu), short-term jitter (sigma), and slow-tail attentional lapses (tau),
+ * which is a key intra-individual variability (IIV) indicator in pediatric ADHD literature (Kofler et al., 2013).
+ */
+export function estimateExGaussianProxy(rtsMs: number[]): ExGaussianEstimate {
+  const clean = rtsMs.filter((v) => Number.isFinite(v) && v >= 200 && v <= 60_000);
+  const n = clean.length;
+  if (n < 10) {
+    return {
+      sampleSize: n,
+      muMs: 0,
+      sigmaMs: 0,
+      tauMs: 0,
+      iivCvPct: 0,
+      interpretation: 'insufficient',
+    };
+  }
+  const mean = clean.reduce((a, b) => a + b, 0) / n;
+  const variance = clean.reduce((sum, v) => sum + (v - mean) ** 2, 0) / n;
+  const sd = Math.sqrt(Math.max(1, variance));
+  const m3 = clean.reduce((sum, v) => sum + (v - mean) ** 3, 0) / n;
+  const skew = m3 / Math.max(1, sd ** 3);
+  const posSkew = Math.max(0.05, Math.min(2.2, skew));
+  const tau = Math.min(sd * 0.92, sd * Math.cbrt(posSkew / 2));
+  const sigma = Math.sqrt(Math.max(1, variance - tau * tau));
+  const mu = Math.max(150, mean - tau);
+  const cv = Math.round((sd / Math.max(1, mean)) * 100);
+
+  let interpretation: ExGaussianEstimate['interpretation'] = 'steady';
+  if (cv >= 52 || tau / Math.max(1, mu) >= 0.45) {
+    interpretation = 'elevated_tail_lapses';
+  } else if (cv >= 38 || tau / Math.max(1, mu) >= 0.3) {
+    interpretation = 'moderate_variability';
+  }
+
+  return {
+    sampleSize: n,
+    muMs: Math.round(mu),
+    sigmaMs: Math.round(sigma),
+    tauMs: Math.round(tau),
+    iivCvPct: cv,
+    interpretation,
+  };
+}
+
+function toWeekKey(ts: number): { key: string; label: string } {
+  const d = new Date(ts);
+  const day = d.getDay();
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((day + 6) % 7));
+  const key = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+  const label = monday.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return { key, label };
 }
 
 const SIEGLER_ORDER: Record<string, { rank: number; label: string }> = {
@@ -132,8 +211,19 @@ export function analyzeChildProfile(
 
   const domains: DomainSummary[] = ALL_DOMAINS.map((domain) => {
     const dt = trials.filter((t) => t.domain === domain);
-    const skill = profile.domainSkills[domain];
+    const skill = profile.domainSkills[domain] ?? {
+      rating: expected,
+      trials: 0,
+      recentOutcomes: [],
+      missStreak: 0,
+      winStreak: 0,
+    };
     const dtRapid = dt.filter((t) => t.guessClass === 'rapid_guess' || t.guessClass === 'lucky_fast');
+    const acc = dt.length > 0 ? dt.filter((t) => t.correct).length / dt.length : 0;
+    const reliability: ReliabilityBand =
+      dt.length >= 20 ? 'stable' : dt.length >= 8 ? 'emerging' : 'preliminary';
+    const semPct =
+      dt.length >= 4 ? Math.round(Math.sqrt((acc * (1 - acc)) / dt.length) * 100) : 0;
     return {
       domain,
       label: DOMAIN_LABELS[domain],
@@ -141,15 +231,16 @@ export function analyzeChildProfile(
       expectedForAge: expected,
       deltaFromAge: Math.round(skill.rating - expected),
       trials: dt.length,
-      accuracyPct:
-        dt.length > 0 ? Math.round((dt.filter((t) => t.correct).length / dt.length) * 100) : 0,
+      reliability,
+      semPct,
+      accuracyPct: Math.round(acc * 100),
       medianRtMs: median(dt.map((t) => t.rtMs)),
       medianFirstMoveMs: median(dt.map((t) => t.firstMoveMs)),
       rapidGuessPct: dt.length > 0 ? Math.round((dtRapid.length / dt.length) * 100) : 0,
     };
   });
 
-  const getRating = (d: CognitiveDomain) => Math.round(profile.domainSkills[d].rating);
+  const getRating = (d: CognitiveDomain) => Math.round(profile.domainSkills[d]?.rating ?? expected);
   const gaiScore = Math.round(
     getRating('fluid_reasoning') * 0.45 +
       getRating('visuospatial') * 0.35 +
@@ -487,6 +578,31 @@ export function analyzeChildProfile(
     });
   }
 
+  // Longitudinal weekly trajectory (up to last 12 weeks)
+  const weekBuckets = new Map<string, { label: string; trials: TrialRecord[] }>();
+  for (const t of trials) {
+    const { key, label } = toWeekKey(t.timestamp);
+    const existing = weekBuckets.get(key);
+    if (existing) existing.trials.push(t);
+    else weekBuckets.set(key, { label, trials: [t] });
+  }
+  const weeklyTrend: WeeklyTrendPoint[] = Array.from(weekBuckets.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-12)
+    .map(([weekKey, { label, trials: wt }]) => {
+      const g = wt.filter((t) => t.guessClass === 'rapid_guess' || t.guessClass === 'lucky_fast').length;
+      return {
+        weekKey,
+        label,
+        trials: wt.length,
+        accuracyPct: Math.round((wt.filter((t) => t.correct).length / wt.length) * 100),
+        guessingPct: Math.round((g / wt.length) * 100),
+        medianRtMs: median(wt.map((t) => t.rtMs)),
+      };
+    });
+
+  const exGaussian = estimateExGaussianProxy(effortful.map((t) => t.rtMs));
+
   return {
     totalTrials,
     deliberateCount: deliberate.length,
@@ -502,11 +618,89 @@ export function analyzeChildProfile(
     domains,
     fatigueBuckets,
     sessionTrend,
+    weeklyTrend,
+    exGaussian,
     clinicalMetrics,
     recommendedSunsetMinutes,
     flags,
     recommendations,
   };
+}
+
+/**
+ * Generates a structured Markdown Clinical Evaluation Packet designed for peer review
+ * by pediatric neuropsychologists, OTs, SLPs, and special education specialists.
+ */
+export function formatClinicianEvaluationReport(
+  profile: ChildProfile,
+  report: ParentAnalyticsReport
+): string {
+  const eg = report.exGaussian;
+  const cm = report.clinicalMetrics;
+  const lines = [
+    `# learnfun Clinical & Psychometric Evaluation Report`,
+    ``,
+    `- **Generated:** ${new Date().toISOString().slice(0, 10)}`,
+    `- **Child Alias / Age:** ${profile.name} (Age ${profile.age})`,
+    `- **Total Logged Trials:** ${report.totalTrials} (Deliberate: ${report.deliberateCount}, Uncertain: ${report.uncertainCount}, Rapid/Lucky fast: ${report.rapidGuessCount + report.luckyFastCount})`,
+    ``,
+    `> **Normative Scope & Limitation Disclosure:** learnfun uses evidence-informed heuristic age baselines (linear 0–100 rating mapped to tiers 1–10) and classical neuropsychological paradigms. It is **not** yet empirically standardized against a population-normed pediatric sample (e.g., WISC-V, NEPSY-II, BRIEF-2) and does **not** render medical or educational diagnoses. Use these metrics as structured behavioral observations to guide clinical interview, home scaffolding, and formal evaluation decisions.`,
+    ``,
+    `## 1. Composite & Intra-Individual Variability (IIV) Summary`,
+    ``,
+    `| Index | Value | Reference / Notes |`,
+    `|---|---:|---|`,
+    `| Reasoning & Spatial Proxy (GAI-aligned) | ${report.gaiScore} | Age-${profile.age} internal baseline: ${report.expectedForAge} |`,
+    `| Proficiency & Control Proxy (CPI-aligned) | ${report.cpiScore} | Working memory, flexibility, inhibition, speed |`,
+    `| Asynchronous Split (GAI - CPI) | ${report.gaiCpiGap >= 0 ? '+' : ''}${report.gaiCpiGap} | >= +14 with strong reasoning flags potential 2e asynchrony |`,
+    `| Deliberate Accuracy | ${report.deliberateAccuracyPct}% | Target 85% adaptive flow zone (Wilson et al., 2019) |`,
+    `| Rapid Guessing Rate | ${report.guessingRatePct}% | Classified via Response Time Effort (RTE) floor |`,
+    `| Ex-Gaussian Baseline Speed (mu) | ${eg.sampleSize >= 10 ? `${(eg.muMs / 1000).toFixed(2)}s` : 'Pending (n < 10)'} | Gaussian central latency on effortful trials |`,
+    `| Ex-Gaussian Short-Term Jitter (sigma) | ${eg.sampleSize >= 10 ? `${(eg.sigmaMs / 1000).toFixed(2)}s` : 'Pending'} | Gaussian spread |`,
+    `| Ex-Gaussian Slow Tail (tau) | ${eg.sampleSize >= 10 ? `${(eg.tauMs / 1000).toFixed(2)}s` : 'Pending'} | Attentional-lapse tail proxy (Kofler et al., 2013) |`,
+    `| Reaction-Time IIV (CV%) | ${eg.sampleSize >= 10 ? `${eg.iivCvPct}% (${eg.interpretation})` : 'Pending'} | Elevated CV/tau warrants attention & fatigue check |`,
+    ``,
+    `## 2. Eight-Domain Performance & Measurement Reliability`,
+    ``,
+    `| Domain | Rating | vs Age | n | Confidence | Accuracy (±SEM) | Median RT | Rapid Guess |`,
+    `|---|---:|---:|---:|---|---:|---:|---:|`,
+    ...report.domains.map(
+      (d) =>
+        `| ${d.label} | ${d.rating} | ${d.deltaFromAge >= 0 ? '+' : ''}${d.deltaFromAge} | ${d.trials} | ${d.reliability} | ${d.trials > 0 ? `${d.accuracyPct}% (±${d.semPct}%)` : '—'} | ${d.trials > 0 ? `${(d.medianRtMs / 1000).toFixed(1)}s` : '—'} | ${d.rapidGuessPct}% |`
+    ),
+    ``,
+    `## 3. Paradigm-Specific Clinical Dissociations`,
+    `- **Corsi Forward / Backward Span:** ${cm.corsiForwardMax ?? '—'} / ${cm.corsiBackwardMax ?? '—'} blocks`,
+    `- **Siegler Balance Scale Rule Stage:** ${cm.sieglerHighestStage ?? '—'}`,
+    `- **Tower of London Median First-Move Planning Latency:** ${cm.towerMedianPlanMs !== null ? `${(cm.towerMedianPlanMs / 1000).toFixed(1)}s` : '—'}`,
+    `- **Flanker Incongruent Interference Cost:** ${cm.flankerInterferenceMs !== null ? `${cm.flankerInterferenceMs >= 0 ? '+' : ''}${cm.flankerInterferenceMs}ms` : '—'}`,
+    `- **Mastermind Deductive Consistency:** ${cm.mastermindConsistencyPct !== null ? `${cm.mastermindConsistencyPct}%` : '—'}`,
+    ``,
+    `## 4. Longitudinal Weekly Trend`,
+    ...(report.weeklyTrend.length > 0
+      ? [
+          `| Week Of | Trials | Accuracy | Rapid Guess | Median RT |`,
+          `|---|---:|---:|---:|---:|`,
+          ...report.weeklyTrend.map(
+            (w) => `| ${w.label} | ${w.trials} | ${w.accuracyPct}% | ${w.guessingPct}% | ${(w.medianRtMs / 1000).toFixed(1)}s |`
+          ),
+        ]
+      : [`- Gathering multi-week longitudinal baseline.`]),
+    ``,
+    `## 5. Construct Validity & Confound Controls`,
+    `- **Dyslexia / Reading-Load Mitigation (BDA Guidelines):** Matte warm cream palettes, clean sans-serif typography, 1.5 line spacing, audio-first read-aloud cues, and zero timed-reading items so decoding effort does not inflate reaction-time tau.`,
+    `- **Neurodiversity-Affirming SEL:** Body & Storm applies Kelly Mahler's Interoception Curriculum and Ross Greene's CPS; Two Shoes pairs Wellman's Theory of Mind stages with Damian Milton's Double Empathy framework (affirming valid sensory/communication differences rather than masking).`,
+    `- **Near-to-Far Transfer Strategy (Melby-Lervåg & Hulme; Sala & Gobet):** Rather than claiming isolated drills raise IQ, learnfun pairs deliberate in-app strategies with concrete off-screen family problem-solving quests.`,
+    ``,
+    `## 6. Expert Reviewer Evaluation Rubric (For Clinical & Education Reviewers)`,
+    `Please rate 1 (Needs revision) to 5 (Clinically sound) and add notes:`,
+    `1. **Construct Fidelity:** Do the 14 game paradigms accurately preserve the cognitive/SEL constructs they cite? [ 1 / 2 / 3 / 4 / 5 ]`,
+    `2. **Neurodivergent Accessibility:** Are sensory load, reading demand, and non-shaming cues appropriate for ADHD, Autistic, Dyslexic, and 2e children? [ 1 / 2 / 3 / 4 / 5 ]`,
+    `3. **Metric Clarity & Safety:** Are GAI/CPI proxies, Ex-Gaussian IIV, and sample-size confidence bands presented responsibly without overclaiming diagnostic power? [ 1 / 2 / 3 / 4 / 5 ]`,
+    `4. **Off-Screen Transfer Value:** Are the parent Next Steps and Adventure World off-screen quests actionable in daily family life? [ 1 / 2 / 3 / 4 / 5 ]`,
+    `5. **Missing Constructs / Red Flags:** What single psychometric or clinical blind spot should be addressed next?`,
+  ];
+  return lines.join('\n');
 }
 
 export function formatClinicianSummaryText(

@@ -21,7 +21,19 @@ import {
   createInitialDomainSkills,
   updateDomainSkill,
 } from './adaptive';
-import { analyzeChildProfile, formatClinicianSummaryText } from './psychometrics';
+import {
+  analyzeChildProfile,
+  estimateExGaussianProxy,
+  formatClinicianEvaluationReport,
+  formatClinicianSummaryText,
+} from './psychometrics';
+import { scrubErrorMessage } from './observability';
+import {
+  ADVENTURE_WORLDS,
+  getHighestUnlockedWorld,
+  getUnlockedWorlds,
+  resolveActiveWorld,
+} from './worlds';
 import {
   capTrialsFairly,
   createChildProfile,
@@ -596,5 +608,50 @@ describe('Cloudflare D1 Family Sync & Conflict-Free Merge', () => {
     expect(sha256Hex(`learnfun-global-passcode-v1::${goldenSeq.join('>')}`)).toBe(
       '6e30b5cfe322fe7f5076f08961638b9b5a1daffbb73eecd43a16014b88857c3a'
     );
+  });
+
+  it('computes Ex-Gaussian IIV parameters, clinical review packets, world unlocks, and zero-PII scrubbing', () => {
+    const steady = estimateExGaussianProxy([1800, 1950, 2050, 1900, 2100, 1850, 2000, 1920, 2020, 1880, 1960, 2040]);
+    expect(steady.sampleSize).toBe(12);
+    expect(steady.interpretation).toBe('steady');
+
+    const variable = estimateExGaussianProxy([1200, 1300, 1250, 1400, 1350, 1280, 5800, 7200, 1320, 6400, 1290, 8100]);
+    expect(variable.tauMs).toBeGreaterThan(1000);
+    expect(variable.interpretation).toBe('elevated_tail_lapses');
+
+    expect(ADVENTURE_WORLDS).toHaveLength(6);
+    expect(getHighestUnlockedWorld(0).id).toBe('meadow');
+    expect(getHighestUnlockedWorld(14).id).toBe('island');
+    expect(getHighestUnlockedWorld(30).id).toBe('ice_cave');
+    expect(getHighestUnlockedWorld(74).id).toBe('observatory');
+    expect(getUnlockedWorlds(140)).toHaveLength(6);
+    expect(resolveActiveWorld('ice_cave', 74).id).toBe('ice_cave');
+    expect(resolveActiveWorld('starlight', 14).id).toBe('island');
+
+    const scrubbed = scrubErrorMessage(
+      'Sync failed for parent@example.com code ABCD-EFGH-2345-6789 pin 042-8195 Bearer SECRET123'
+    );
+    expect(scrubbed).not.toContain('parent@example.com');
+    expect(scrubbed).not.toContain('ABCD-EFGH-2345-6789');
+    expect(scrubbed).not.toContain('042-8195');
+    expect(scrubbed).not.toContain('SECRET123');
+
+    const salt = 'fam_clinical_test';
+    const child = createChildProfile({
+      name: 'Aoife',
+      avatarId: 'dragon',
+      jacketId: 'purple',
+      age: 7,
+      pictureSequence: ['an_fox', 'fd_pizza', 'vh_rocket', 'lt_m', 'cl_crown'],
+      familySalt: salt,
+    });
+    expect(child.wonderShelfIds).toEqual(['top']);
+    const report = analyzeChildProfile(child, []);
+    expect(report.domains).toHaveLength(8);
+    expect(report.domains.some((d) => d.domain === 'social_emotional')).toBe(true);
+    const md = formatClinicianEvaluationReport(child, report);
+    expect(md).toContain('Normative Scope & Limitation Disclosure');
+    expect(md).toContain('Expert Reviewer Evaluation Rubric');
+    expect(md).toContain('Feelings & Perspective');
   });
 });

@@ -7,6 +7,7 @@ import type {
   GameId,
   ThemeId,
   TrialRecord,
+  WorldId,
 } from './types/models';
 import { buildFlowWave, updateDomainSkill, type FlowWaveStep } from './engine/adaptive';
 import {
@@ -18,6 +19,7 @@ import {
 } from './engine/storage';
 import {
   cloudSyncManager,
+  pushTrialDelta,
   registerPasscodeInCloud,
   type SyncStatusState,
 } from './engine/cloudSync';
@@ -401,6 +403,11 @@ export function App() {
   ) => {
     let unlocked: WonderItem | null = null;
 
+    // Immediately fire lightweight append-only delta trial sync (~350 bytes) to Cloudflare D1
+    if (familyRef.current.syncCode) {
+      void pushTrialDelta(familyRef.current.syncCode, [trial]);
+    }
+
     commitFamily((prev) => {
       const withTrial = appendTrial(prev, trial);
       const nextProfiles = withTrial.profiles.map((p) => {
@@ -772,6 +779,14 @@ export function App() {
             onOpenWonderShelf={() => {
               soundEngine.playTap();
               setView({ kind: 'shelf', profileId: activeProfile.id });
+            }}
+            onSelectWorld={(worldId: WorldId) => {
+              commitFamily((prev) => ({
+                ...prev,
+                profiles: prev.profiles.map((p) =>
+                  p.id === activeProfile.id ? { ...p, activeWorldId: worldId, updatedAt: Date.now() } : p
+                ),
+              }));
             }}
           />
         )}

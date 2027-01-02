@@ -1054,6 +1054,32 @@ export function GameIcon({ iconKey, size = 24 }: { iconKey: string; size?: numbe
           <circle cx="28" cy="19" r="2.8" fill={yellow} />
         </g>
       )}
+
+      {/* 18. Body & Storm (SEL / Interoception) — cozy heart + sun & cloud weather badge */}
+      {iconKey === 'feelings' && (
+        <g>
+          <circle cx="27" cy="12" r="5.2" fill={yellow} />
+          <path
+            d="M20 33 C20 33 7 25.5 7 16.8 C7 12.2 10.6 9.2 14.5 9.2 C17.1 9.2 19 10.6 20 12.5 C21 10.6 22.9 9.2 25.5 9.2 C29.4 9.2 33 12.2 33 16.8 C33 25.5 20 33 20 33 Z"
+            fill={red}
+          />
+          <path d="M13 18 Q16.5 21 20 18 Q23.5 21 27 18" stroke={cream} strokeWidth="2.1" />
+        </g>
+      )}
+
+      {/* 19. Two Shoes (Perspective Taking / Double Empathy) — two friendly speech clouds bridging */}
+      {iconKey === 'perspective' && (
+        <g>
+          <rect x="4.5" y="7" width="17" height="13.5" rx="6.5" fill={blue} />
+          <polygon points="9,20 7,25 14,20" fill={blue} />
+          <rect x="18.5" y="16" width="17" height="13.5" rx="6.5" fill={yellow} />
+          <polygon points="31,29 33,34 26,29" fill={yellow} />
+          <circle cx="11" cy="13.5" r="1.4" fill={cream} stroke="none" />
+          <circle cx="15.5" cy="13.5" r="1.4" fill={cream} stroke="none" />
+          <circle cx="25" cy="22.5" r="1.4" fill={ink} stroke="none" />
+          <circle cx="29.5" cy="22.5" r="1.4" fill={ink} stroke="none" />
+        </g>
+      )}
     </svg>
   );
 }

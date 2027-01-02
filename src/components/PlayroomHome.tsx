@@ -1,10 +1,18 @@
-import { useMemo } from 'react';
-import type { ChildProfile, FreePlayId, GameId } from '../types/models';
+import { useMemo, useState } from 'react';
+import type { ChildProfile, FreePlayId, GameId, WorldId } from '../types/models';
 import { buildFlowWave } from '../engine/adaptive';
+import {
+  ADVENTURE_WORLDS,
+  getNextLockedWorld,
+  resolveActiveWorld,
+} from '../engine/worlds';
 import { FREE_PLAY_TOYS, GAMES } from '../games/registry';
 import { GameIcon, UiIcon } from './Icons';
+import { WorldEmblem } from './WorldArt';
+import { CalmCornerModal } from './CalmCornerModal';
 import { KawaiiGuideBubble } from './KawaiiGuide';
 import { ProgressVessel } from './ProgressVessel';
+import { soundEngine } from '../engine/audio';
 
 interface PlayroomHomeProps {
   profile: ChildProfile;
@@ -12,6 +20,7 @@ interface PlayroomHomeProps {
   onStartGame: (gameId: GameId) => void;
   onStartFreePlay: (toyId: FreePlayId) => void;
   onOpenWonderShelf: () => void;
+  onSelectWorld: (worldId: WorldId) => void;
 }
 
 export function PlayroomHome({
@@ -20,11 +29,14 @@ export function PlayroomHome({
   onStartGame,
   onStartFreePlay,
   onOpenWonderShelf,
+  onSelectWorld,
 }: PlayroomHomeProps) {
+  const [calmOpen, setCalmOpen] = useState(false);
   const isKawaii = profile.settings.theme === 'kawaii70s';
   const marblesLeft = Math.max(0, profile.nextCapsuleThreshold - profile.marblesTowardCapsule);
+  const activeWorld = resolveActiveWorld(profile.activeWorldId, profile.totalDeliberateSolves);
+  const nextWorld = getNextLockedWorld(profile.totalDeliberateSolves);
 
-  // Dynamically pick the child's next adaptive flow wave so we can preview & softly highlight "just right" picks
   const nextWave = useMemo(
     () => buildFlowWave(profile, profile.totalDeliberateSolves + profile.age * 7),
     [profile]
@@ -44,9 +56,9 @@ export function PlayroomHome({
 
   return (
     <div className="playroom-onepage">
-      {/* Compact Adaptive Flow Launcher + Marble Jar */}
+      {/* Compact Adaptive Flow Launcher + 6-World Expedition Bar + Marble Jar */}
       <section className="hero-flow" aria-label="Playroom overview">
-        <div className="card-raised flow-cta-card">
+        <div className="card-raised flow-cta-card" style={{ gap: 'var(--space-2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -60,10 +72,22 @@ export function PlayroomHome({
             <div className="flow-preview-strip" aria-hidden="true">
               {previewIcons.map((g) => (
                 <span key={g.id} className="flow-preview-chip" title={g.title}>
-                  <GameIcon iconKey={g.iconKey} size={26} />
+                  <GameIcon iconKey={g.iconKey} size={24} />
                 </span>
               ))}
             </div>
+
+            <button
+              type="button"
+              className="btn-soft"
+              style={{ minHeight: 44, paddingInline: 14, borderRadius: 999, fontSize: '0.9rem' }}
+              onClick={() => {
+                soundEngine.playBreathPause();
+                setCalmOpen(true);
+              }}
+            >
+              <span>Calm breath</span>
+            </button>
 
             {isKawaii && (
               <KawaiiGuideBubble
@@ -76,9 +100,51 @@ export function PlayroomHome({
                 message={
                   marblesLeft === 1
                     ? '1 more marble to a new toy!'
-                    : `Pick any toy or tap Play 6, ${profile.name}!`
+                    : `Exploring ${activeWorld.name}!`
                 }
               />
+            )}
+          </div>
+
+          {/* 6 Themed Adventure Worlds Strip (Months 1–12+ Depth) */}
+          <div className="worlds-strip" role="group" aria-label="Adventure worlds">
+            {ADVENTURE_WORLDS.map((w) => {
+              const unlocked = profile.totalDeliberateSolves >= w.unlockSolves;
+              const isActive = activeWorld.id === w.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  disabled={!unlocked}
+                  aria-pressed={isActive}
+                  className={`world-chip ${isActive ? 'active' : ''} ${unlocked ? '' : 'locked'}`}
+                  style={
+                    isActive
+                      ? { background: w.tint, borderColor: w.accent, color: w.accent }
+                      : unlocked
+                        ? { background: w.tint, borderColor: w.border }
+                        : undefined
+                  }
+                  title={
+                    unlocked
+                      ? `${w.name}: ${w.tagline}`
+                      : `${w.name} unlocks at ${w.unlockSolves} thoughtful solves`
+                  }
+                  onClick={() => {
+                    soundEngine.playStep(ADVENTURE_WORLDS.indexOf(w));
+                    onSelectWorld(w.id);
+                  }}
+                >
+                  <WorldEmblem id={w.id} size={22} />
+                  <span>{w.shortName}</span>
+                  {!unlocked && <UiIcon name="lock" size={12} />}
+                </button>
+              );
+            })}
+            {nextWorld && (
+              <span className="worlds-next-note tabular">
+                {profile.totalDeliberateSolves}/{nextWorld.unlockSolves} → {nextWorld.shortName}
+              </span>
             )}
           </div>
         </div>
@@ -103,30 +169,31 @@ export function PlayroomHome({
               onClick={() => onStartFreePlay(toy.id)}
               title={toy.title}
             >
-              <GameIcon iconKey={toy.iconKey} size={44} />
+              <GameIcon iconKey={toy.iconKey} size={40} />
               <span className="pokpok-tile-label">{toy.title}</span>
             </button>
           ))}
         </div>
       </section>
 
-      {/* Pok Pok-style Icon-First Puzzle Exploration Board (6×2 Full-Viewport) */}
-      <section className="playroom-puzzles-section" aria-label="Puzzles">
-        <div className="pokpok-puzzle-grid">
+      {/* Pok Pok-style Icon-First Puzzle & SEL Exploration Board (7×2 Full-Viewport) */}
+      <section className="playroom-puzzles-section" aria-label="Puzzles and social skills">
+        <div className="pokpok-puzzle-grid pokpok-puzzle-grid--14">
           {GAMES.map((game) => {
             const isSuggested = featuredIds.has(game.id);
+            const isSel = game.domain === 'social_emotional';
             return (
               <button
                 key={game.id}
                 type="button"
-                className={`pokpok-puzzle-tile ${isSuggested ? 'featured' : ''}`}
+                className={`pokpok-puzzle-tile ${isSuggested ? 'featured' : ''} ${isSel ? 'sel-tile' : ''}`}
                 onClick={() => onStartGame(game.id)}
                 aria-label={game.title}
                 title={game.title}
               >
                 {isSuggested && <span className="pokpok-sparkle-dot" aria-hidden="true" />}
                 <div className="pokpok-icon-medallion">
-                  <GameIcon iconKey={game.iconKey} size={54} />
+                  <GameIcon iconKey={game.iconKey} size={50} />
                 </div>
                 <span className="pokpok-tile-label">{game.title}</span>
               </button>
@@ -134,6 +201,8 @@ export function PlayroomHome({
           })}
         </div>
       </section>
+
+      <CalmCornerModal open={calmOpen} onClose={() => setCalmOpen(false)} />
     </div>
   );
 }

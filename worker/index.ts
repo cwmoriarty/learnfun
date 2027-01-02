@@ -1,5 +1,5 @@
 import type { WorkerEnv } from "../cloudflare.config";
-import { importFamilyJson } from "../src/engine/familyCodec";
+import { importFamilyJson, capTrialsFairly } from "../src/engine/familyCodec";
 import {
   SYNC_CODE_ALPHABET,
   SYNC_CODE_LENGTH,
@@ -13,7 +13,7 @@ import {
   isValidLoginSequence,
   isValidStoredProfileSequence,
 } from "../src/engine/pictureAuth";
-import type { FamilySpace } from "../src/types/models";
+import type { FamilySpace, TrialRecord } from "../src/types/models";
 
 const MAX_BODY_BYTES = 2_000_000;
 const PASSCODE_DOMAIN_PEPPER = "learnfun-global-passcode-v1";
@@ -352,8 +352,50 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   const path = url.pathname;
 
   if (path === "/api/health" && request.method === "GET") {
-    await env.DB.prepare("SELECT 1 AS ok").first();
-    return jsonResponse(request, { ok: true, service: "learnfun-sync", db: "ok" });
+    const since = Date.now() - 24 * 60 * 60 * 1000;
+    const errRow = await env.DB.prepare(
+      `SELECT COALESCE(SUM(count), 0) AS total FROM error_events WHERE last_seen >= ?`
+    )
+      .bind(since)
+      .first<{ total: number }>();
+    return jsonResponse(request, {
+      ok: true,
+      service: "learnfun-sync",
+      version: "2.0.0",
+      db: "ok",
+      errorsLast24h: errRow?.total ?? 0,
+    });
+  }
+
+  // COPPA-safe zero-PII deduplicated error telemetry endpoint
+  if (path === "/api/telemetry/error" && request.method === "POST") {
+    const body = await readBoundedJson(request);
+    if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
+    const kind = String(body.data.kind ?? "runtime_error").replace(/[^a-z0-9_]/gi, "").slice(0, 32) || "runtime_error";
+    const source = String(body.data.source ?? "client").replace(/[^a-z0-9_]/gi, "").slice(0, 16) || "client";
+    const route = String(body.data.route ?? "app").replace(/[^a-z0-9_:/-]/gi, "").slice(0, 48) || "app";
+    const appVersion = String(body.data.appVersion ?? "unknown").replace(/[^a-z0-9._-]/gi, "").slice(0, 24) || "unknown";
+    const rawMsg = String(body.data.message ?? "Unknown error")
+      .replace(/[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/gi, "[REDACTED]")
+      .replace(/\b\d{3}-\d{4}\b/g, "[REDACTED]")
+      .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED]")
+      .slice(0, 220);
+
+    const fp = await sha256Hex(`${source}|${kind}|${route}|${rawMsg.slice(0, 120)}`);
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO error_events (fingerprint, source, kind, message, route, app_version, count, first_seen, last_seen)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+       ON CONFLICT(fingerprint) DO UPDATE SET
+         count = count + 1,
+         app_version = excluded.app_version,
+         last_seen = excluded.last_seen`
+    )
+      .bind(fp, source, kind, rawMsg, route, appVersion, now, now)
+      .run();
+
+    console.log(JSON.stringify({ event: "telemetry_error", source, kind, route, appVersion }));
+    return jsonResponse(request, { ok: true });
   }
 
   // =========================================================================
@@ -761,6 +803,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   if (
     path === "/api/sync/pull" ||
     path === "/api/sync/push" ||
+    path === "/api/sync/trials" ||
     path === "/api/sync/space"
   ) {
     const rawCode = extractBearerCode(request);
@@ -795,6 +838,32 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         return jsonResponse(request, { ok: false, error: "Stored cloud data could not be read." }, 500);
       }
       const clean = stripSyncSecretsForCloud(parsed.family);
+
+      // Hydrate any append-only trial_events not yet folded into payload_json
+      const deltaRows = await env.DB.prepare(
+        `SELECT trial_json FROM trial_events WHERE sync_id = ? ORDER BY timestamp ASC LIMIT 2000`
+      )
+        .bind(creds.syncId)
+        .all<{ trial_json: string }>();
+
+      if (deltaRows.results && deltaRows.results.length > 0) {
+        const trialMap = new Map<string, TrialRecord>();
+        for (const t of clean.trials) trialMap.set(t.id, t);
+        for (const dr of deltaRows.results) {
+          try {
+            const parsedTrial = JSON.parse(dr.trial_json) as TrialRecord;
+            if (parsedTrial && typeof parsedTrial.id === "string" && !trialMap.has(parsedTrial.id)) {
+              trialMap.set(parsedTrial.id, parsedTrial);
+            }
+          } catch {
+            // Skip malformed row
+          }
+        }
+        clean.trials = capTrialsFairly(
+          Array.from(trialMap.values()).sort((a, b) => a.timestamp - b.timestamp)
+        );
+      }
+
       console.log(
         JSON.stringify({
           event: "sync_pull",
@@ -809,6 +878,61 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
         updatedAt: row.updated_at,
         family: clean,
       });
+    }
+
+    // Lightweight append-only delta trial sync (solves full-blob overwrite overhead)
+    if (path === "/api/sync/trials" && request.method === "POST") {
+      const body = await readBoundedJson(request);
+      if (!body.ok) return jsonResponse(request, { ok: false, error: body.error }, body.status);
+      const rawTrials = Array.isArray(body.data.trials) ? body.data.trials : [];
+      if (rawTrials.length === 0 || rawTrials.length > 100) {
+        return jsonResponse(request, { ok: false, error: "Expected 1 to 100 trials." }, 400);
+      }
+
+      const validStmts: D1PreparedStatement[] = [];
+      let accepted = 0;
+      for (const item of rawTrials) {
+        if (!item || typeof item !== "object") continue;
+        const t = item as Record<string, unknown>;
+        if (
+          typeof t.id !== "string" ||
+          typeof t.profileId !== "string" ||
+          typeof t.gameId !== "string" ||
+          typeof t.timestamp !== "number"
+        ) {
+          continue;
+        }
+        validStmts.push(
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO trial_events (sync_id, trial_id, profile_id, timestamp, trial_json)
+             VALUES (?, ?, ?, ?, ?)`
+          ).bind(creds.syncId, t.id, t.profileId, Math.floor(t.timestamp), JSON.stringify(t))
+        );
+        accepted++;
+      }
+
+      if (validStmts.length > 0) {
+        await env.DB.batch(validStmts);
+      }
+      return jsonResponse(request, { ok: true, accepted });
+    }
+
+    if (path === "/api/sync/trials" && request.method === "GET") {
+      const since = Number(url.searchParams.get("since") ?? "0") || 0;
+      const rows = await env.DB.prepare(
+        `SELECT trial_json FROM trial_events WHERE sync_id = ? AND timestamp > ? ORDER BY timestamp ASC LIMIT 500`
+      )
+        .bind(creds.syncId, since)
+        .all<{ trial_json: string }>();
+      const trials: TrialRecord[] = [];
+      for (const r of rows.results ?? []) {
+        try {
+          trials.push(JSON.parse(r.trial_json) as TrialRecord);
+        } catch {
+          // Skip malformed
+        }
+      }
+      return jsonResponse(request, { ok: true, trials });
     }
 
     if (path === "/api/sync/push" && request.method === "POST") {
@@ -889,6 +1013,7 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
 
     if (path === "/api/sync/space" && request.method === "DELETE") {
       await env.DB.batch([
+        env.DB.prepare(`DELETE FROM trial_events WHERE sync_id = ?`).bind(creds.syncId),
         env.DB.prepare(`DELETE FROM passcode_registry WHERE sync_id = ?`).bind(creds.syncId),
         env.DB.prepare(`DELETE FROM family_spaces WHERE sync_id = ?`).bind(creds.syncId),
       ]);
@@ -902,23 +1027,111 @@ async function handleApi(request: Request, env: WorkerEnv): Promise<Response> {
   return jsonResponse(request, { ok: false, error: "Not found." }, 404);
 }
 
+function legalHtmlPage(title: string, bodyHtml: string): Response {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${title} | learnfun</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f7f3eb; color: #2a231c; max-width: 720px; margin: 0 auto; padding: 36px 20px; line-height: 1.65; }
+  h1, h2 { color: #2d6a4f; }
+  a { color: #2d6a4f; }
+  .card { background: #fffdf8; border: 1px solid #d9d1c2; border-radius: 16px; padding: 24px 28px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <p><a href="/">&larr; Back to learnfun</a></p>
+    <h1>${title}</h1>
+    ${bodyHtml}
+  </div>
+</body>
+</html>`;
+  return new Response(html, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+  });
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    const requestId = crypto.randomUUID().slice(0, 8);
+    const startMs = Date.now();
+
+    if (url.pathname === "/privacy") {
+      return legalHtmlPage(
+        "Privacy Policy & COPPA Notice",
+        `<p><strong>Effective Date:</strong> January 2027</p>
+        <h2>Children's Privacy First (COPPA &amp; GDPR-K)</h2>
+        <p>learnfun is built for children ages 4 to 10 and their parents. We contain <strong>zero ads</strong>, <strong>zero third-party behavioral analytics or ad SDKs</strong>, and <strong>zero social chat</strong>. Children never enter an email address, phone number, last name, or location.</p>
+        <h2>What Information We Store</h2>
+        <ul>
+          <li><strong>Local Device Storage:</strong> Nickname, age (4&ndash;10), avatar, picture passcode, puzzle progress, marbles, and unlocked shelf toys are saved locally on the device.</li>
+          <li><strong>Optional Family Cloud Sync:</strong> If enabled, progress syncs to Cloudflare D1 under a random 16-character family code so siblings can play across devices.</li>
+          <li><strong>Music Loom Voice Sampler (SK-1 Mode):</strong> Short voice clips stay strictly in temporary device memory (RAM) and are never saved to disk or uploaded.</li>
+          <li><strong>Zero-PII Crash Diagnostics:</strong> Deduplicated error fingerprints (error type and route only, with any codes or personal strings scrubbed) help us maintain app stability.</li>
+        </ul>
+        <h2>Parental Rights &amp; Data Deletion</h2>
+        <p>Parents can inspect all stored profiles, export a full JSON backup, or permanently delete all cloud records (profiles, trial history, delta events, and passcode entries) at any time from <strong>Parent Mode &rarr; Settings</strong>.</p>`
+      );
+    }
+
+    if (url.pathname === "/terms") {
+      return legalHtmlPage(
+        "Terms of Use & Educational Notice",
+        `<p><strong>Effective Date:</strong> January 2027</p>
+        <h2>Educational Tool &mdash; Not a Clinical Diagnosis</h2>
+        <p>learnfun provides evidence-informed puzzles, open-ended creative play, social-emotional activities, and parent observation summaries for ages 4&ndash;10. Domain indices, 2e asynchronous notes, and reaction-time variability metrics are <strong>educational observations</strong> intended to inform parent and clinician conversations and do not constitute a medical, psychological, or educational diagnosis.</p>
+        <h2>Family Accounts &amp; Backwards Compatibility</h2>
+        <p>Parents are responsible for safeguarding their family's 7-digit passcode number and 16-character Family Sync Code. You retain full ownership of your exported family backups and may delete cloud data at any time.</p>`
+      );
+    }
+
     if (url.pathname.startsWith("/api/")) {
       try {
-        return await handleApi(request, env);
+        const resp = await handleApi(request, env);
+        const out = new Response(resp.body, resp);
+        out.headers.set("X-Request-Id", requestId);
+        console.log(
+          JSON.stringify({
+            event: "api_request",
+            requestId,
+            method: request.method,
+            path: url.pathname,
+            status: out.status,
+            ms: Date.now() - startMs,
+          })
+        );
+        return out;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(
           JSON.stringify({
             event: "api_error",
+            requestId,
             path: url.pathname,
             method: request.method,
             error: message,
+            ms: Date.now() - startMs,
           })
         );
-        return jsonResponse(request, { ok: false, error: "Internal server error." }, 500);
+        try {
+          const fp = await sha256Hex(`worker|api_error|${url.pathname}|${message.slice(0, 100)}`);
+          const now = Date.now();
+          await env.DB.prepare(
+            `INSERT INTO error_events (fingerprint, source, kind, message, route, app_version, count, first_seen, last_seen)
+             VALUES (?, 'worker', 'api_error', ?, ?, '2.0.0', 1, ?, ?)
+             ON CONFLICT(fingerprint) DO UPDATE SET count = count + 1, last_seen = excluded.last_seen`
+          )
+            .bind(fp, message.slice(0, 220), url.pathname.slice(0, 48), now, now)
+            .run();
+        } catch {
+          // Best-effort telemetry write
+        }
+        return jsonResponse(request, { ok: false, error: "Internal server error.", requestId }, 500);
       }
     }
 

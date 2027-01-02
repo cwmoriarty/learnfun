@@ -15,6 +15,7 @@ export const ALL_DOMAINS: CognitiveDomain[] = [
   'inhibitory_control',
   'visuospatial',
   'processing_speed',
+  'social_emotional',
 ];
 
 export const DOMAIN_LABELS: Record<CognitiveDomain, string> = {
@@ -25,6 +26,7 @@ export const DOMAIN_LABELS: Record<CognitiveDomain, string> = {
   inhibitory_control: 'Focus',
   visuospatial: 'Building',
   processing_speed: 'Speed',
+  social_emotional: 'Feelings & Perspective',
 };
 
 export const KID_DOMAIN_LABELS: Record<CognitiveDomain, string> = {
@@ -35,6 +37,7 @@ export const KID_DOMAIN_LABELS: Record<CognitiveDomain, string> = {
   inhibitory_control: 'Stay focused',
   visuospatial: 'Shapes',
   processing_speed: 'Connect',
+  social_emotional: 'Feelings',
 };
 
 /** Canonical primary cognitive domain for each game so Flow Wave fallbacks never misclassify domains */
@@ -51,6 +54,8 @@ export const GAME_PRIMARY_DOMAIN: Record<GameId, CognitiveDomain> = {
   inhibition: 'inhibitory_control',
   blocks: 'visuospatial',
   trails: 'processing_speed',
+  feelings: 'social_emotional',
+  perspective: 'social_emotional',
 };
 
 /**
@@ -189,6 +194,7 @@ const DOMAIN_GAMES: Record<CognitiveDomain, GameId[]> = {
   inhibitory_control: ['flanker', 'inhibition'],
   visuospatial: ['blocks', 'sliding'],
   processing_speed: ['trails'],
+  social_emotional: ['feelings', 'perspective'],
 };
 
 const FOCUS_DOMAINS: Record<DomainFocusMode, CognitiveDomain[]> = {

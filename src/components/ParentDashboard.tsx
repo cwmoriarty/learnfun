@@ -8,8 +8,10 @@ import type {
 } from '../types/models';
 import {
   analyzeChildProfile,
+  formatClinicianEvaluationReport,
   formatClinicianSummaryText,
 } from '../engine/psychometrics';
+import { resolveActiveWorld } from '../engine/worlds';
 import {
   exportFamilyJson,
   hashParentPin,
@@ -29,13 +31,14 @@ import { PasscodeTileArt } from './PasscodeArt';
 import { AvatarCharacter } from './AvatarArt';
 import { ParentalGate } from './ParentalGate';
 import { EditProfileModal } from './EditProfileModal';
+import { LegalComplianceModal } from './LegalComplianceModal';
 import { ModalDialog } from './ModalDialog';
 import { CopySyncCodeControl, JoinFamilyModal } from './CloudSyncModals';
 import { soundEngine } from '../engine/audio';
 
-type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'passcodes' | 'settings';
+type ParentTab = 'overview' | 'flags' | 'guessing' | 'next' | 'clinical' | 'passcodes' | 'settings';
 
-const TAB_ORDER: ParentTab[] = ['overview', 'flags', 'guessing', 'next', 'passcodes', 'settings'];
+const TAB_ORDER: ParentTab[] = ['overview', 'flags', 'guessing', 'next', 'clinical', 'passcodes', 'settings'];
 
 interface ParentDashboardProps {
   family: FamilySpace;
@@ -87,6 +90,7 @@ export function ParentDashboard({
   const [editOpen, setEditOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [joinSyncOpen, setJoinSyncOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [newPin, setNewPin] = useState('');
   const [gateAction, setGateAction] = useState<{
@@ -160,6 +164,16 @@ export function ParentDashboard({
       text,
       'text/plain'
     );
+  };
+
+  const downloadClinicalPacket = () => {
+    const md = formatClinicianEvaluationReport(profile, report);
+    triggerFileShareOrDownload(
+      `learnfun-clinical-review-${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`,
+      md,
+      'text/markdown'
+    );
+    showNote('Downloaded Clinical Evaluation Packet (.md)', 'good');
   };
 
   const downloadBackupJson = () => {
@@ -363,6 +377,7 @@ export function ParentDashboard({
             ['flags', `2e Flags (${report.flags.length})`],
             ['guessing', 'Guessing & Pacing'],
             ['next', 'Next Steps'],
+            ['clinical', 'Clinical Review'],
             ['passcodes', `Passcodes (${family.profiles.length})`],
             ['settings', 'Settings'],
           ] as [ParentTab, string][]
@@ -825,6 +840,182 @@ export function ParentDashboard({
               </table>
             </div>
           </div>
+        </section>
+      )}
+
+      {/* TAB 5: CLINICAL EVALUATION FRAMEWORK */}
+      {tab === 'clinical' && (
+        <section
+          id="panel-clinical"
+          role="tabpanel"
+          aria-labelledby="tab-clinical"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}
+        >
+          <div className="card-raised">
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+              <div style={{ maxWidth: 640 }}>
+                <h2>Clinical & Psychometric Evaluation Framework</h2>
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', marginTop: 6 }}>
+                  Structured for review by pediatric neuropsychologists, OTs, SLPs, and 2e educators.
+                  Metrics use classical paradigms and heuristic age baselines (0–100) — educational
+                  observations only, not a standardized clinical diagnosis.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                <button type="button" className="btn-primary" onClick={downloadClinicalPacket}>
+                  <UiIcon name="download" size={16} />
+                  <span>Download Review Packet (.md)</span>
+                </button>
+                <button type="button" className="btn-soft" onClick={printSummary}>
+                  <UiIcon name="print" size={16} />
+                  <span>Print</span>
+                </button>
+                <button type="button" className="btn-quiet" onClick={() => setLegalOpen(true)}>
+                  <span>Privacy & COPPA</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Ex-Gaussian Reaction-Time Variability (IIV) */}
+          <div className="stat-row">
+            <div className="stat-card">
+              <span className="stat-label">Baseline Speed (Ex-Gaussian μ)</span>
+              <span className="stat-value">
+                {report.exGaussian.sampleSize >= 10
+                  ? `${(report.exGaussian.muMs / 1000).toFixed(2)}s`
+                  : 'Pending'}
+              </span>
+              <span className="stat-sub">
+                {report.exGaussian.sampleSize >= 10
+                  ? `n = ${report.exGaussian.sampleSize} effortful trials`
+                  : `Needs 10+ effortful trials (${report.exGaussian.sampleSize}/10)`}
+              </span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Short-Term Jitter (σ)</span>
+              <span className="stat-value">
+                {report.exGaussian.sampleSize >= 10
+                  ? `${(report.exGaussian.sigmaMs / 1000).toFixed(2)}s`
+                  : '—'}
+              </span>
+              <span className="stat-sub">Gaussian spread</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Slow-Tail Lapses (τ)</span>
+              <span className="stat-value">
+                {report.exGaussian.sampleSize >= 10
+                  ? `${(report.exGaussian.tauMs / 1000).toFixed(2)}s`
+                  : '—'}
+              </span>
+              <span className="stat-sub">Attentional lapse tail proxy</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Intra-Individual Variability (CV)</span>
+              <span className="stat-value">
+                {report.exGaussian.sampleSize >= 10 ? `${report.exGaussian.iivCvPct}%` : '—'}
+              </span>
+              <span className="stat-sub">
+                {report.exGaussian.interpretation === 'elevated_tail_lapses'
+                  ? 'Elevated variability'
+                  : report.exGaussian.interpretation === 'moderate_variability'
+                    ? 'Moderate variability'
+                    : report.exGaussian.interpretation === 'steady'
+                      ? 'Steady pacing'
+                      : 'Gathering baseline'}
+              </span>
+            </div>
+          </div>
+
+          {/* 8-Domain Reliability & SEM Table */}
+          <div className="card">
+            <h2 style={{ marginBottom: 'var(--space-3)' }}>Eight-Domain Reliability & Precision</h2>
+            <div className="table-wrapper">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Domain</th>
+                    <th scope="col" className="num">Rating</th>
+                    <th scope="col" className="num">vs Age</th>
+                    <th scope="col" className="num">n</th>
+                    <th scope="col">Confidence</th>
+                    <th scope="col" className="num">Accuracy (±SEM)</th>
+                    <th scope="col" className="num">Median RT</th>
+                    <th scope="col" className="num">Rapid Guess</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.domains.map((d) => (
+                    <tr key={d.domain}>
+                      <th scope="row">{d.label}</th>
+                      <td className="num">{d.rating}</td>
+                      <td className="num">{d.deltaFromAge >= 0 ? `+${d.deltaFromAge}` : d.deltaFromAge}</td>
+                      <td className="num">{d.trials}</td>
+                      <td style={{ textTransform: 'capitalize', color: d.reliability === 'stable' ? 'var(--good)' : 'var(--ink-secondary)' }}>
+                        {d.reliability}
+                      </td>
+                      <td className="num">{d.trials > 0 ? `${d.accuracyPct}% (±${d.semPct}%)` : '—'}</td>
+                      <td className="num">{d.trials > 0 ? `${(d.medianRtMs / 1000).toFixed(1)}s` : '—'}</td>
+                      <td className="num">{d.rapidGuessPct}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Longitudinal Weekly Trend */}
+          {report.weeklyTrend.length > 0 && (
+            <div className="card">
+              <h2 style={{ marginBottom: 'var(--space-3)' }}>Longitudinal Weekly Trajectory</h2>
+              <div className="table-wrapper">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Week of</th>
+                      <th scope="col" className="num">Trials</th>
+                      <th scope="col" className="num">Accuracy</th>
+                      <th scope="col" className="num">Rapid Guess</th>
+                      <th scope="col" className="num">Median RT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.weeklyTrend.map((w) => (
+                      <tr key={w.weekKey}>
+                        <th scope="row">{w.label}</th>
+                        <td className="num">{w.trials}</td>
+                        <td className="num">{w.accuracyPct}%</td>
+                        <td className="num">{w.guessingPct}%</td>
+                        <td className="num">{(w.medianRtMs / 1000).toFixed(1)}s</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Off-Screen Transfer Quests for Child's Current World */}
+          {(() => {
+            const w = resolveActiveWorld(profile.activeWorldId, profile.totalDeliberateSolves);
+            return (
+              <div className="card">
+                <h2 style={{ marginBottom: 'var(--space-2)' }}>Off-Screen Transfer Quests · {w.name}</h2>
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', marginBottom: 'var(--space-3)' }}>
+                  Research shows isolated screen puzzles produce near transfer; real-world growth comes from pairing them with playful off-screen strategy practice.
+                </p>
+                <div className="flag-list">
+                  {w.offScreenQuests.map((q) => (
+                    <div key={q.title} className="flag-card">
+                      <div style={{ fontSize: '0.78rem', color: 'var(--accent)', fontWeight: 600 }}>{q.skill}</div>
+                      <h3>{q.title}</h3>
+                      <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>{q.prompt}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 
@@ -1521,6 +1712,8 @@ export function ParentDashboard({
         }}
         onClose={() => setJoinSyncOpen(false)}
       />
+
+      <LegalComplianceModal open={legalOpen} onClose={() => setLegalOpen(false)} />
 
       <ParentalGate
         open={gateAction !== null}

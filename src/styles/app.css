@@ -2631,3 +2631,81 @@ dialog.learnfun-dialog::backdrop {
   line-height: 1.15;
   text-align: center;
 }
+
+/* ==========================================================================
+   6 Adventure Worlds Strip & 14-Tile Pok Pok Puzzle + SEL Grid
+   ========================================================================== */
+.worlds-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.world-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 34px;
+  min-inline-size: 0;
+  padding: 3px 10px 3px 5px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 2px 0 rgba(42, 35, 28, 0.08);
+}
+
+.world-chip.active {
+  border-width: 2px;
+  box-shadow: 0 2px 0 rgba(42, 35, 28, 0.14);
+}
+
+.world-chip.locked {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.worlds-next-note {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-left: auto;
+}
+
+.world-pill-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.pokpok-puzzle-grid--14 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 1020px) {
+  .pokpok-puzzle-grid--14 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pokpok-puzzle-grid--14 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+}
+
+.pokpok-puzzle-tile.sel-tile {
+  background: color-mix(in srgb, #f59aa0 14%, var(--surface-raised));
+  border-color: color-mix(in srgb, #df6c5c 45%, var(--border-strong));
+}

@@ -1,4 +1,4 @@
-import type { FamilySpace } from '../types/models';
+import type { FamilySpace, TrialRecord } from '../types/models';
 import {
   formatSyncCode,
   isValidSyncCodeFormat,
@@ -6,6 +6,7 @@ import {
   normalizeSyncCode,
   stripSyncSecretsForCloud,
 } from './merge';
+import { reportClientError } from './observability';
 import { importFamilyJson, registerCloudSyncAdapter } from './storage';
 
 const PRODUCTION_API_ORIGIN = 'https://learnfun.cwmoriarty.com';
@@ -78,6 +79,9 @@ async function fetchSyncApi(
     }
 
     if (!resp.ok || !data.ok) {
+      if (resp.status >= 500) {
+        reportClientError('sync_error', `${options.method} ${path} HTTP ${resp.status}`, 'cloudSync');
+      }
       return {
         ok: false,
         status: resp.status,
@@ -476,6 +480,23 @@ export async function deleteCloudFamily(syncCode: string): Promise<
     return { ok: false, error: res.error, offline: res.offline };
   }
   return { ok: true };
+}
+
+/**
+ * Sends lightweight append-only trial deltas to D1 (`trial_events`) so individual puzzle completions
+ * are durably persisted in ~350 bytes without waiting for or overwriting the full family blob.
+ */
+export async function pushTrialDelta(
+  syncCode: string,
+  trials: TrialRecord[]
+): Promise<{ ok: boolean; accepted?: number }> {
+  if (!syncCode || trials.length === 0) return { ok: false };
+  const res = await fetchSyncApi('/api/sync/trials', {
+    method: 'POST',
+    syncCode,
+    body: { trials: trials.slice(-50) },
+  });
+  return res.ok ? { ok: true, accepted: trials.length } : { ok: false };
 }
 
 /**

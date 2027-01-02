@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportClientError } from '../engine/observability';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -9,6 +10,10 @@ interface ErrorBoundaryState {
   hasError: boolean;
 }
 
+/**
+ * Calm, child-safe error boundary that reports scrubbed diagnostics via observability.ts
+ * and lets the child or parent return to the app cleanly without losing local data.
+ */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { hasError: false };
 
@@ -17,43 +22,59 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('learnfun recovered from view error:', error, info.componentStack);
+    const componentHint = info.componentStack?.split('\n')[1]?.trim() ?? '';
+    reportClientError(
+      'react_boundary',
+      `${error.name}: ${error.message} ${componentHint}`,
+      'react_boundary'
+    );
   }
 
   render() {
-    if (this.state.hasError) {
-      return (
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+          background: 'var(--bg, #f7f3eb)',
+          color: 'var(--ink, #2a231c)',
+        }}
+      >
         <div
           className="card-raised"
           style={{
-            maxWidth: 460,
-            margin: '48px auto',
-            padding: 'var(--space-6)',
+            maxWidth: 420,
             textAlign: 'center',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 'var(--space-4)',
+            gap: 16,
+            padding: 28,
           }}
-          role="alert"
         >
-          <h1>Let us start fresh</h1>
-          <p style={{ color: 'var(--ink-secondary)' }}>
-            Something bumped this puzzle. Your marbles and toys are safe.
+          <h1 style={{ fontSize: '1.4rem' }}>Something paused</h1>
+          <p style={{ color: 'var(--ink-secondary, #5a5045)' }}>
+            All your marbles, toys, and progress are safe. Tap below to continue playing.
           </p>
           <button
             type="button"
             className="btn-primary"
             onClick={() => {
               this.setState({ hasError: false });
-              this.props.onReset?.();
+              window.location.reload();
             }}
           >
-            Back to playroom
+            Back to learnfun
           </button>
         </div>
-      );
-    }
-    return this.props.children;
+      </div>
+    );
   }
 }
