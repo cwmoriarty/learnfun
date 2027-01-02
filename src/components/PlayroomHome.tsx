@@ -1,8 +1,8 @@
+import { useMemo } from 'react';
 import type { ChildProfile, FreePlayId, GameId } from '../types/models';
-import { KID_DOMAIN_LABELS, ratingToDifficulty } from '../engine/adaptive';
+import { buildFlowWave } from '../engine/adaptive';
 import { FREE_PLAY_TOYS, GAMES } from '../games/registry';
 import { GameIcon, UiIcon } from './Icons';
-import { AvatarCharacter } from './AvatarArt';
 import { KawaiiGuideBubble } from './KawaiiGuide';
 import { ProgressVessel } from './ProgressVessel';
 
@@ -23,73 +23,63 @@ export function PlayroomHome({
 }: PlayroomHomeProps) {
   const isKawaii = profile.settings.theme === 'kawaii70s';
   const marblesLeft = Math.max(0, profile.nextCapsuleThreshold - profile.marblesTowardCapsule);
-  const pokoMood = marblesLeft === 1 ? 'happy' : 'guide';
-  const pokoMessage =
-    marblesLeft === 1
-      ? '1 more marble to a new toy!'
-      : `Ready for 6 fun puzzles, ${profile.name}?`;
+
+  // Dynamically pick the child's next adaptive flow wave so we can preview & softly highlight "just right" picks
+  const nextWave = useMemo(
+    () => buildFlowWave(profile, profile.totalDeliberateSolves + profile.age * 7),
+    [profile]
+  );
+  const featuredIds = useMemo(
+    () => new Set(nextWave.slice(0, 2).map((s) => s.gameId)),
+    [nextWave]
+  );
+  const previewIcons = useMemo(
+    () =>
+      Array.from(new Set(nextWave.map((s) => s.gameId)))
+        .slice(0, 3)
+        .map((id) => GAMES.find((g) => g.id === id))
+        .filter((g): g is (typeof GAMES)[number] => Boolean(g)),
+    [nextWave]
+  );
 
   return (
     <div className="playroom-onepage">
-      {/* Compact Hero Strip + Signature Marble Jar */}
+      {/* Compact Adaptive Flow Launcher + Marble Jar */}
       <section className="hero-flow" aria-label="Playroom overview">
         <div className="card-raised flow-cta-card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-            <div
-              className="tray"
-              style={{
-                padding: '6px',
-                borderRadius: 'var(--radius-tile)',
-                flexShrink: 0,
-              }}
-            >
-              <AvatarCharacter
-                id={profile.avatarId}
-                jacketId={profile.jacketId}
-                theme={profile.settings.theme}
-                size={62}
-              />
-            </div>
-            <div>
-              <h1 style={{ fontSize: 'clamp(1.35rem, 2.2vw, 1.75rem)' }}>Hi, {profile.name}</h1>
-              {!isKawaii && (
-                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>
-                  Play 6 puzzles picked just for you.
-                </p>
-              )}
-            </div>
-          </div>
-
-          {isKawaii && (
-            <KawaiiGuideBubble
-              theme={profile.settings.theme}
-              character="poko"
-              mood={pokoMood}
-              tone={marblesLeft === 1 ? 'good' : 'neutral'}
-              align="start"
-              compact
-              message={pokoMessage}
-            />
-          )}
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn-primary"
-              style={{ minHeight: 50, paddingInline: 22, fontSize: '1rem' }}
+              className="btn-primary flow-play-hero-btn"
               onClick={onStartFlowSet}
             >
-              <UiIcon name="play" size={18} />
-              <span>Play 6 games</span>
+              <UiIcon name="play" size={22} />
+              <span>Play 6</span>
             </button>
-            <button
-              type="button"
-              className="btn-soft"
-              style={{ minHeight: 50, paddingInline: 18, fontSize: '0.96rem' }}
-              onClick={() => onStartFreePlay('marbles')}
-            >
-              <span>Free play</span>
-            </button>
+
+            <div className="flow-preview-strip" aria-hidden="true">
+              {previewIcons.map((g) => (
+                <span key={g.id} className="flow-preview-chip" title={g.title}>
+                  <GameIcon iconKey={g.iconKey} size={26} />
+                </span>
+              ))}
+            </div>
+
+            {isKawaii && (
+              <KawaiiGuideBubble
+                theme={profile.settings.theme}
+                character="poko"
+                mood={marblesLeft === 1 ? 'happy' : 'guide'}
+                tone={marblesLeft === 1 ? 'good' : 'neutral'}
+                align="start"
+                compact
+                message={
+                  marblesLeft === 1
+                    ? '1 more marble to a new toy!'
+                    : `Pick any toy or tap Play 6, ${profile.name}!`
+                }
+              />
+            )}
           </div>
         </div>
 
@@ -102,57 +92,43 @@ export function PlayroomHome({
         />
       </section>
 
-      {/* Compact Free Play Strip */}
-      <section aria-labelledby="freeplay-heading">
-        <div className="section-heading">
-          <h2 id="freeplay-heading">Free play</h2>
-        </div>
-        <div className="freeplay-grid">
+      {/* Pok Pok-style Free Play Wooden Shelf */}
+      <section aria-label="Free play toys">
+        <div className="freeplay-grid pokpok-freeplay-shelf">
           {FREE_PLAY_TOYS.map((toy) => (
             <button
               key={toy.id}
               type="button"
-              className="freeplay-tile"
+              className="pokpok-freeplay-tile"
               onClick={() => onStartFreePlay(toy.id)}
+              title={toy.title}
             >
-              <div className="game-tile-icon">
-                <GameIcon iconKey={toy.iconKey} size={34} />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <span className="game-tile-title">{toy.title}</span>
-                <span className="game-tile-domain">{toy.subtitle}</span>
-              </div>
+              <GameIcon iconKey={toy.iconKey} size={44} />
+              <span className="pokpok-tile-label">{toy.title}</span>
             </button>
           ))}
         </div>
       </section>
 
-      {/* All 12 Puzzles in a 4×3 Full-Viewport Grid */}
-      <section className="playroom-puzzles-section" aria-labelledby="games-heading">
-        <div className="section-heading">
-          <h2 id="games-heading">Puzzles</h2>
-          <span className="section-meta">Tap any game to play.</span>
-        </div>
-        <div className="games-grid">
+      {/* Pok Pok-style Icon-First Puzzle Exploration Board (6×2 Full-Viewport) */}
+      <section className="playroom-puzzles-section" aria-label="Puzzles">
+        <div className="pokpok-puzzle-grid">
           {GAMES.map((game) => {
-            const tier = ratingToDifficulty(profile.domainSkills[game.domain].rating);
+            const isSuggested = featuredIds.has(game.id);
             return (
               <button
                 key={game.id}
                 type="button"
-                className="game-tile"
+                className={`pokpok-puzzle-tile ${isSuggested ? 'featured' : ''}`}
                 onClick={() => onStartGame(game.id)}
+                aria-label={game.title}
+                title={game.title}
               >
-                <div className="game-tile-icon">
-                  <GameIcon iconKey={game.iconKey} size={32} />
+                {isSuggested && <span className="pokpok-sparkle-dot" aria-hidden="true" />}
+                <div className="pokpok-icon-medallion">
+                  <GameIcon iconKey={game.iconKey} size={54} />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <span className="game-tile-title">{game.title}</span>
-                    <span className="game-tile-level tabular">L{tier}</span>
-                  </div>
-                  <span className="game-tile-domain">{KID_DOMAIN_LABELS[game.domain]}</span>
-                </div>
+                <span className="pokpok-tile-label">{game.title}</span>
               </button>
             );
           })}

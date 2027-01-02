@@ -80,7 +80,7 @@ export function createChildProfile(params: {
     marbleCount: 0,
     marblesTowardCapsule: 0,
     nextCapsuleThreshold: 5,
-    wonderShelfIds: [],
+    wonderShelfIds: ['top'],
     totalDeliberateSolves: 0,
     createdAt: now,
     updatedAt: now,

@@ -254,9 +254,14 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
   return (
     <div className="wonder-shelf-view">
       <div className="stage-header">
-        <button type="button" className="btn-quiet" onClick={onBack}>
-          <UiIcon name="back" />
-          <span>Back</span>
+        <button
+          type="button"
+          className="home-icon-btn"
+          onClick={onBack}
+          aria-label="Playroom"
+          title="Playroom"
+        >
+          <UiIcon name="home" size={22} />
         </button>
         <div style={{ textAlign: 'right' }}>
           <h1 style={{ fontSize: '1.3rem' }}>Toy shelf</h1>

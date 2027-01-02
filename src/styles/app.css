@@ -2441,3 +2441,193 @@ dialog.learnfun-dialog::backdrop {
   justify-content: center;
   padding-block: 0;
 }
+
+/* ==========================================================================
+   Tactile Home Button & Pok Pok-Style Icon-First Playroom
+   ========================================================================== */
+.home-icon-btn {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  border: 2px solid var(--border-strong);
+  color: var(--ink);
+  box-shadow: 0 3px 0 rgba(42, 35, 28, 0.14), var(--shadow-sm);
+}
+
+.home-icon-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: 0 5px 0 rgba(42, 35, 28, 0.16), var(--shadow-md);
+}
+
+.freeplay-icon-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.freeplay-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-block-size: 44px;
+  padding: 4px 12px 4px 8px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 1.5px solid var(--border-strong);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  box-shadow: 0 2px 0 rgba(42, 35, 28, 0.12);
+}
+
+.freeplay-switch-btn.active {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.flow-play-hero-btn {
+  min-height: 54px;
+  padding-inline: 26px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+.flow-preview-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.flow-preview-chip {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pokpok-freeplay-shelf {
+  padding: clamp(6px, 0.9dvh, 10px);
+  border-radius: var(--radius-panel);
+  background: var(--surface-tray);
+  border: 1.5px solid var(--surface-tray-edge);
+}
+
+.pokpok-freeplay-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: clamp(6px, 0.9dvh, 10px) 6px;
+  min-block-size: clamp(74px, 10.5dvh, 96px);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 3px 0 rgba(68, 48, 25, 0.16), var(--shadow-sm);
+}
+
+.pokpok-freeplay-tile:hover {
+  border-color: var(--accent);
+  transform: translateY(-3px) scale(1.02);
+  box-shadow: 0 6px 0 rgba(68, 48, 25, 0.18), var(--shadow-md);
+}
+
+.pokpok-puzzle-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(10px, 1.4dvh, 16px) clamp(10px, 1.2vw, 16px);
+}
+
+@media (max-width: 960px) {
+  .pokpok-puzzle-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .pokpok-puzzle-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.pokpok-puzzle-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1dvh, 10px);
+  padding: clamp(8px, 1.2dvh, 14px) 8px;
+  min-block-size: 0;
+  height: 100%;
+  border-radius: 22px;
+  background: var(--surface-raised);
+  border: 2px solid var(--border-strong);
+  box-shadow: 0 4px 0 rgba(42, 35, 28, 0.14), var(--shadow-sm);
+}
+
+.pokpok-puzzle-tile:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-tint) 38%, var(--surface-raised));
+  transform: translateY(-4px) scale(1.025);
+  box-shadow: 0 7px 0 rgba(42, 35, 28, 0.16), var(--shadow-md);
+}
+
+.pokpok-puzzle-tile:active {
+  transform: translateY(2px) scale(0.98);
+  box-shadow: 0 1px 0 rgba(42, 35, 28, 0.12);
+}
+
+.pokpok-puzzle-tile.featured {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-tint) 28%, var(--surface-raised));
+}
+
+.pokpok-sparkle-dot {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-tint);
+}
+
+.pokpok-icon-medallion {
+  width: clamp(66px, 8.8dvh, 88px);
+  height: clamp(66px, 8.8dvh, 88px);
+  border-radius: 22px;
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pokpok-tile-label {
+  font-size: clamp(0.84rem, 0.78rem + 0.25vw, 0.96rem);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.15;
+  text-align: center;
+}

@@ -26,7 +26,7 @@ import { pickNextCapsuleThreshold, pickNextWonderItem, type WonderItem } from '.
 import { soundEngine } from './engine/audio';
 import { FREE_PLAY_TOYS } from './games/registry';
 
-import { BrandMark, UiIcon } from './components/Icons';
+import { BrandMark, GameIcon, UiIcon } from './components/Icons';
 import { AvatarCharacter } from './components/AvatarArt';
 import { KawaiiGuideBubble } from './components/KawaiiGuide';
 import { PictureLockScreen } from './components/PictureLockScreen';
@@ -795,24 +795,31 @@ export function App() {
             <div className="stage-header">
               <button
                 type="button"
-                className="btn-quiet"
-                onClick={() => setView({ kind: 'playroom', profileId: activeProfile.id })}
+                className="home-icon-btn"
+                aria-label="Playroom"
+                title="Playroom"
+                onClick={() => {
+                  soundEngine.playTap();
+                  setView({ kind: 'playroom', profileId: activeProfile.id });
+                }}
               >
-                <UiIcon name="back" />
-                <span>Playroom</span>
+                <UiIcon name="home" size={22} />
               </button>
-              <div className="segmented" role="group" aria-label="Free play toys">
+              <div className="freeplay-icon-switcher" role="group" aria-label="Free play toys">
                 {FREE_PLAY_TOYS.map((toy) => (
                   <button
                     key={toy.id}
                     type="button"
                     aria-pressed={view.toyId === toy.id}
+                    className={`freeplay-switch-btn ${view.toyId === toy.id ? 'active' : ''}`}
+                    title={toy.title}
                     onClick={() => {
                       soundEngine.playTap();
                       setView({ kind: 'freeplay', profileId: activeProfile.id, toyId: toy.id });
                     }}
                   >
-                    {toy.title}
+                    <GameIcon iconKey={toy.iconKey} size={24} />
+                    <span>{toy.title}</span>
                   </button>
                 ))}
               </div>

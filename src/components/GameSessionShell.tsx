@@ -290,21 +290,36 @@ export function GameSessionShell({
     const isLastFlowStep = mode.kind === 'flow' && stepIdx + 1 >= mode.steps.length;
     if (isLastFlowStep) {
       setBetweenState({
-        message: result.correct ? 'All 6 done. Nice thinking.' : 'All 6 done. Good try.',
+        message: result.correct
+          ? 'All 6 solved! Your brain got a great workout.'
+          : 'All 6 done! Nice persistence.',
         tone: 'good',
         finishedFlow: true,
       });
     } else if (result.correct) {
+      const stretchCheers = [
+        'Tricky one — you cracked it! +1 marble.',
+        'Great thinking on a tough puzzle! +1 marble.',
+        'You figured it out! +1 marble.',
+      ];
+      const steadyCheers = [
+        'Nice thinking! +1 marble.',
+        'Smooth solve! +1 marble.',
+        'Spot on! +1 marble.',
+        'In the zone! +1 marble.',
+      ];
+      const pool = earnedHardSolve ? stretchCheers : steadyCheers;
+      const cheer = pool[(puzzleSeed + stepIdx) % pool.length];
       setBetweenState({
         message:
           guessClass === 'lucky_fast'
-            ? 'Fast one. Let us try another.'
-            : 'Nice thinking. +1 marble in your jar.',
+            ? 'Super quick! Let us try a trickier one.'
+            : cheer,
         tone: 'good',
       });
     } else {
       setBetweenState({
-        message: 'Good try. Ready for the next one.',
+        message: 'Good try — every puzzle builds your brain.',
         tone: 'neutral',
       });
     }
@@ -439,9 +454,14 @@ export function GameSessionShell({
   return (
     <div className="stage-shell">
       <div className="stage-header">
-        <button type="button" className="btn-quiet" onClick={onExit}>
-          <UiIcon name="back" size={20} />
-          <span>Back</span>
+        <button
+          type="button"
+          className="home-icon-btn"
+          onClick={onExit}
+          aria-label="Playroom"
+          title="Playroom"
+        >
+          <UiIcon name="home" size={22} />
         </button>
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>

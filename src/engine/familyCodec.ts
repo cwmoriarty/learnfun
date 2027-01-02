@@ -275,9 +275,12 @@ export function importFamilyJson(
         typeof p.nextCapsuleThreshold === 'number' && p.nextCapsuleThreshold >= 3
           ? Math.floor(p.nextCapsuleThreshold)
           : 5,
-      wonderShelfIds: Array.isArray(p.wonderShelfIds)
-        ? Array.from(new Set(p.wonderShelfIds.filter((id): id is string => typeof id === 'string')))
-        : [],
+      wonderShelfIds: (() => {
+        const list = Array.isArray(p.wonderShelfIds)
+          ? Array.from(new Set(p.wonderShelfIds.filter((id): id is string => typeof id === 'string')))
+          : [];
+        return list.length > 0 ? list : ['top'];
+      })(),
       totalDeliberateSolves:
         typeof p.totalDeliberateSolves === 'number' && p.totalDeliberateSolves >= 0
           ? Math.floor(p.totalDeliberateSolves)
