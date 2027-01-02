@@ -127,8 +127,8 @@ export function PlayroomHome({
         </div>
       </section>
 
-      {/* All 12 Puzzles in a 4×3 One-Page Grid */}
-      <section aria-labelledby="games-heading">
+      {/* All 12 Puzzles in a 4×3 Full-Viewport Grid */}
+      <section className="playroom-puzzles-section" aria-labelledby="games-heading">
         <div className="section-heading">
           <h2 id="games-heading">Puzzles</h2>
           <span className="section-meta">Tap any game to play.</span>

@@ -2294,3 +2294,150 @@ dialog.learnfun-dialog::backdrop {
   transform: none;
   box-shadow: none;
 }
+
+/* ==========================================================================
+   Full-Viewport Zero-Scroll Kid App Layout
+   ========================================================================== */
+.app-shell--viewport {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell--viewport .main-container {
+  flex: 1;
+  min-height: 0;
+  max-width: 1520px;
+  padding: clamp(8px, 1.3dvh, 18px) clamp(14px, 2vw, 32px);
+  overflow: hidden;
+}
+
+.playroom-onepage {
+  flex: 1;
+  min-height: 0;
+  gap: clamp(8px, 1.4dvh, 16px);
+}
+
+.playroom-puzzles-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.playroom-puzzles-section .games-grid {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.2dvh, 14px) clamp(10px, 1.2vw, 16px);
+}
+
+.playroom-puzzles-section .game-tile {
+  min-block-size: 0;
+  height: 100%;
+  padding: clamp(8px, 1.2dvh, 16px) clamp(12px, 1.4vw, 18px);
+}
+
+.freeplay-tile {
+  min-block-size: clamp(56px, 7.6dvh, 76px);
+  padding: clamp(6px, 0.9dvh, 12px) clamp(10px, 1.1vw, 14px);
+}
+
+.app-shell--viewport .stage-shell {
+  flex: 1;
+  min-height: 0;
+  max-width: 1280px;
+}
+
+.app-shell--viewport .stage-board {
+  flex: 1;
+  min-height: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.wonder-shelf-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 14px);
+}
+
+.wonder-shelf-view .wonder-shelf-grid {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.2dvh, 14px);
+  padding: clamp(10px, 1.5dvh, 18px);
+}
+
+.wonder-shelf-view .wonder-shelf-tile {
+  min-block-size: 0;
+  height: 100%;
+  padding: clamp(6px, 1dvh, 14px) var(--space-2);
+}
+
+.freeplay-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 14px);
+}
+
+.freeplay-stage .drawing-pad-layout {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.freeplay-stage .drawing-pad-tools {
+  max-width: 1240px;
+  flex-shrink: 0;
+}
+
+.freeplay-stage .drawing-pad-canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1240px;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
+.freeplay-stage .jigsaw-layout {
+  flex: 1;
+  min-height: 0;
+  max-width: 1240px;
+}
+
+.freeplay-stage .jigsaw-workspace {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, min(58dvh, 520px)) minmax(0, 1fr);
+  align-items: center;
+}
+
+.freeplay-stage .jigsaw-tray {
+  min-block-size: 0;
+  max-height: 100%;
+}
+
+.app-shell--viewport .lock-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-shell--viewport .welcome-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 0;
+}

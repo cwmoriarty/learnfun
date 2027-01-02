@@ -522,7 +522,7 @@ export function App() {
 
   return (
     <div
-      className={`app-shell ${kidAmbient ? 'kid-tinted' : ''}`}
+      className={`app-shell ${view.kind !== 'parent' ? 'app-shell--viewport' : ''} ${kidAmbient ? 'kid-tinted' : ''}`}
       style={
         kidAmbient
           ? ({
@@ -791,7 +791,7 @@ export function App() {
         )}
 
         {view.kind === 'freeplay' && activeProfile && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div className="freeplay-stage">
             <div className="stage-header">
               <button
                 type="button"

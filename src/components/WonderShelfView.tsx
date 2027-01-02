@@ -252,7 +252,7 @@ export function WonderShelfView({ ownedIds, theme = 'montessori', onBack }: Wond
   const roamingIds = new Set(roaming.map((r) => r.toyId));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+    <div className="wonder-shelf-view">
       <div className="stage-header">
         <button type="button" className="btn-quiet" onClick={onBack}>
           <UiIcon name="back" />
